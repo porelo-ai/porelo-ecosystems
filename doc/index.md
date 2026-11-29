@@ -14,23 +14,28 @@ it out yourself.
 
 ## What you need them for
 
-Say you have a Java project built with Maven, and you want an agent to work on it in a Porelo task. For the agent's
-build to work in that task, the task must hold the right Java Development Kit (the JDK, which compiles and runs Java)
-and the right Maven, and it must be able to reach the servers your build downloads its libraries from. It also needs
-enough memory for the build.
+You want an agent to work on your Java project, built with Maven, in a Porelo task. For its build to work there, the
+task needs:
 
-**Without an adapter**, you find all of that out yourself and write it into the project's file, `project.yml`, which
-says what Porelo puts into each task: which JDK and Maven, in which version, which servers, how much memory.
+- the right Java Development Kit (the JDK, which compiles and runs Java) and the right Maven;
+- the servers your build downloads its libraries from;
+- enough memory for the build.
 
-**With the Maven adapter installed**, Porelo does it for you when you first start a task in the project:
+All of that goes into the project's file, `project.yml`, which says what Porelo puts into each task. Without an
+adapter, you find it out and write it yourself.
 
-1. It reads your project's build files (`pom.xml`) and your own Maven settings.
-2. It proposes a `project.yml`: for example the JDK and Maven in the exact versions your project asks for, the
-   servers its build reaches, and the memory it needs. Each line says which file and line it came from.
-3. You read the proposal and say yes. Only then is it written; from then on the file is yours to change.
-4. The agent's build works in the task from its first start.
+With the Maven adapter installed, Porelo does it when you first start a task in the project:
+
+1. You start the task, for example with `porelo task start` in your checkout.
+2. Porelo reads your build files (`pom.xml`) and your own Maven settings.
+3. It shows you a proposed `project.yml`: the JDK and Maven in the versions your project asks for, the servers its
+   build reaches, and the memory it needs. Each line says which file and line it came from.
+4. You read it and say yes. Only then is it written; from then on the file is yours to change.
+5. The agent's build works in the task from its first start.
 
 For a build tool without an adapter, such as Gradle today, you write those lines into `project.yml` by hand.
+
+In detail: [How it works](how-it-works.md).
 
 ## How to install it
 
@@ -55,6 +60,6 @@ does not need it, so it can be left out or removed at any time.
 An adapter is a program of its own, installed apart from Porelo and found by it at run time. Porelo asks it what a
 checkout needs, and once for the newest stable version of each tool; the proposal fetches each tool by its address and
 checksum. [How it works](how-it-works.md) tells the steps, what the Maven adapter reads and answers, where Porelo looks
-for adapters, and how to build one from this repository. The [decisions](decisions.md) say why the adapters read what
+for adapters, and how to build one from this repository. The [decisions](https://github.com/porelo-ai/porelo-ecosystems/blob/main/doc/decisions.md) say why the adapters read what
 they read. To write an adapter for another build tool, see
 [Writing an ecosystem adapter](https://porelo-ai.github.io/core/ecosystem-adapters/).
