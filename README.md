@@ -4,20 +4,38 @@
 
 > **Crazy chicken - just hatched.** Interfaces, formats and even the purpose may change any day. Use it only to try ideas, never to build on.
 
-Ecosystem adapters for Porelo, one per build tool. An adapter reads a checkout's files and the person's own tool
-settings, offline and without running any of the project's code, and says what its tasks need: the tools, and the rules
-such as the hosts a build must reach. Every value names the file and line it came from; what it cannot place, it names
-as unknown.
+An ecosystem adapter reads your project once and proposes what Porelo's tasks for it need: the tools in their
+versions, the servers the build reaches, the memory it needs.
 
-- [adapters](adapters/README.md) - one module per build tool. Maven comes first.
+- **You decide.** You read the proposal and say yes; only then is it written into `project.yml`, and from then on
+  that file is yours.
+- **Every line says where it came from**, by file and line.
+- **It only reads files.** It never runs your project's code.
+- **What it cannot tell, it says.** A value your files do not settle is marked unknown, with where it is set.
+- **One adapter per build tool.** The one for Maven exists today.
 
-## Building
+For example, for a Java project built with Maven, the Maven adapter reads your `pom.xml` files and your own Maven
+settings and proposes the JDK and Maven in the versions your project asks for and the repository hosts its build
+downloads from. The [documentation](doc/index.md) tells more.
+
+## How to install it
+
+The Maven adapter comes from the same package repositories as Porelo, for x86-64 Linux:
 
 ```
-./mvnw -B -s settings.xml verify
+sudo apt install porelo-ecosystem-maven     # Debian, Ubuntu
+sudo dnf install porelo-ecosystem-maven     # Fedora
 ```
 
-JDK 25. See [AGENTS.md](AGENTS.md) for the conventions, [Contributing](CONTRIBUTING.md), and the [security policy](SECURITY.md).
+`porelo ecosystems` then names `maven` among the adapters Porelo found.
+
+## A short technical overview
+
+An adapter is a native executable of its own, found by Porelo at run time and spoken to over a contract; it reads
+files offline and asks the vendors once for the newest stable versions. [adapters](adapters/README.md) holds one module
+per build tool, and [How it works](doc/how-it-works.md) tells the steps and how to build one from this repository.
+See [AGENTS.md](AGENTS.md) for the conventions, [Contributing](CONTRIBUTING.md) for building and checking a change, and
+the [security policy](SECURITY.md).
 
 ## License
 
