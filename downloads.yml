@@ -1,0 +1,88 @@
+# Every outside host this repository's builds, tests and runners fetch from, and how. The second sources and the host
+# of a pinned-download mirror are not named: a host stands where it is asked first.
+hosts:
+    # The pinned-jdk action: shfmt, whose pin stands in the action, and the GraalVM porelo-machines pins.
+    - host: github.com
+      kind: file
+      mechanism: pinned_fetch
+      reason: >-
+          porelo-machines holds the GraalVM's pin and porelo-buildtools, which pins the same shfmt, holds its second
+          copy; porelo-buildtools copies both.
+
+    # By hand only: corpus/porelo.conf fetches shfmt in its reference container.
+    - host: github.com
+      kind: file
+      mechanism: none
+      reason: Checked against its digest, in the corpus alone, run by hand and never in a Build.
+
+    # The checkout and the actions of the workflows; by hand only, the projects the corpus clones.
+    - host: github.com
+      kind: api
+      mechanism: none
+      reason: The repository's own forge; a checkout, an action or a clone has no second source.
+
+    # The manual workflow delete-runs.yml, through gh.
+    - host: api.github.com
+      kind: api
+      mechanism: none
+      reason: Deletes this forge's own runs by hand; nothing but the forge can answer.
+
+    # The wrapper's Maven.
+    - host: repo.maven.apache.org
+      kind: file
+      mechanism: pinned_fetch
+      pins:
+          - file: .mvn/wrapper/maven-wrapper.properties
+            url: distributionUrl
+            sha256: distributionSha256Sum
+
+    # Maven Central; by hand only, also the corpus, which keeps the account's Maven repository as its cache.
+    - host: repo.maven.apache.org
+      kind: registry
+      mechanism: none
+      reason: GitHub's cache holds what a build resolved; no second source exists.
+
+    # Central's snapshots, named in settings.xml.
+    - host: central.sonatype.com
+      kind: registry
+      mechanism: none
+      reason: GitHub's cache holds what a build resolved; no second source exists.
+
+    # rpm, rpm2cpio and cpio on the runner, which read the built packages: the mirrors asked in order, none on a cache hit.
+    - host: azure.archive.ubuntu.com
+      kind: package
+      mechanism: porelo-packages
+    - host: archive.ubuntu.com
+      kind: package
+      mechanism: porelo-packages
+    - host: mirrors.edge.kernel.org
+      kind: package
+      mechanism: porelo-packages
+    - host: ftp.fau.de
+      kind: package
+      mechanism: porelo-packages
+
+    # By hand only: the corpus' reference container installs its tools.
+    - host: archive.ubuntu.com
+      kind: package
+      mechanism: none
+      reason: The corpus' reference container, run by hand and never in a Build.
+
+    # The publish steps: whether a release is there already, the uploads, and the index the installers read.
+    - host: fuinorg.jfrog.io
+      kind: api
+      mechanism: pinned_retry
+
+    # By hand only: the corpus' reference container.
+    - host: docker.io
+      kind: image
+      mechanism: none
+      reason: >-
+          The corpus judges an adapter by a build on the distribution's current image, by hand and never in a Build.
+
+check:
+    - .github/scripts
+
+exempt:
+    - file: .github/scripts/artifactory.sh
+      reason: Its curl runs inside the function pinned_retry is handed.

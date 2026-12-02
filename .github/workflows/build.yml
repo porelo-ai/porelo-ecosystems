@@ -37,8 +37,9 @@ jobs:
         name: Build, packages and publish
         # Pinned, not ubuntu-latest.
         runs-on: ubuntu-24.04
-        # A run takes about 8 minutes, the executable most of them; a slow runner must end, not run for GitHub's six hours.
-        timeout-minutes: 35
+        # A run takes about 8 minutes, the executable most of them. An outside host that is down is asked again for up to
+        # 15 minutes, by each of several steps at worst, and a job cut off while it publishes leaves half of it there.
+        timeout-minutes: 120
         steps:
             # Every commit, so the pushed range can be read.
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,60 +52,35 @@ jobs:
               uses: ./.github/actions/pinned-jdk
 
             # check-package-version reads the built .rpm with rpm, which the runner is not promised to have, and the
-            # packages are unpacked below with rpm2cpio and cpio. Pinned and cached by those pins, so a Build that had
-            # them once asks no Ubuntu mirror again; GitHub drops an entry no run has read for seven days.
-            - name: The pins of what reads the built packages
-              id: package-tools
-              env:
-                  PINS: rpm=4.18.2+dfsg-2.1build2 rpm2cpio=4.18.2+dfsg-2.1build2 cpio=2.15+dfsg-1ubuntu2.1
-              run: |
-                  set -eu
-                  echo "pins=$PINS" >> "$GITHUB_OUTPUT"
-                  echo "key=apt-rpm-$RUNNER_OS-$ImageOS-${PINS// /-}" >> "$GITHUB_OUTPUT"
-
-            - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              id: package-tools-cache
-              with:
-                  path: ~/.cache/porelo-apt/rpm
-                  key: ${{ steps.package-tools.outputs.key }}
-
+            # packages are unpacked below with rpm2cpio and cpio. Only what the runner lacks is installed, so a pin never
+            # downgrades what its image ships.
             - name: What reads the built packages
-              env:
-                  PINS: ${{ steps.package-tools.outputs.pins }}
-                  HIT: ${{ steps.package-tools-cache.outputs.cache-hit }}
+              id: package-tools
               run: |
                   set -euo pipefail
-                  dir="$HOME/.cache/porelo-apt/rpm"
-                  if [ "$HIT" != true ]; then
-                      mkdir -p "$dir/partial"
-                      sudo apt-get update -qq
-                      # Every .deb the image lacks lands in the cached directory, nothing is installed yet.
-                      # shellcheck disable=SC2086
-                      sudo apt-get install -y -qq --download-only --allow-downgrades \
-                          -o Dir::Cache::archives="$dir" $PINS
-                      sudo rm -rf "$dir/partial" "$dir/lock"
-                      # An image that already holds every pin downloads nothing, and an empty path cannot be saved.
-                      touch "$dir/.kept"
-                  fi
-                  shopt -s nullglob
-                  debs=("$dir"/*.deb)
-                  if [ "${#debs[@]}" -gt 0 ]; then
-                      sudo dpkg -i "${debs[@]}"
-                  fi
+                  missing=
+                  while IFS= read -r pin; do
+                      have=$(dpkg-query -W -f='${db:Status-Status}' "${pin%%=*}" 2> /dev/null) || have=
+                      [ "$have" = installed ] || missing+="$pin "
+                  done < packages/ubuntu-24.04.list
+                  echo "missing: ${missing:-nothing}"
+                  echo "missing=$missing" >> "$GITHUB_OUTPUT"
+
+            - if: steps.package-tools.outputs.missing != ''
+              uses: ./.github/actions/porelo-fetch/packages
+              with:
+                  packages: ${{ steps.package-tools.outputs.missing }}
+
+            - name: The tools are there
+              run: |
+                  set -eu
                   for tool in rpm rpm2cpio cpio; do
-                      command -v "$tool" > /dev/null \
-                          || { echo "::error::asked for $tool ($PINS) from ${#debs[@]} cached .deb(s); it is not on the PATH"; exit 1; }
+                      command -v "$tool" > /dev/null || { echo "::error::$tool is not on the PATH"; exit 1; }
                   done
                   rpm --version
                   cpio --version | head -1
 
-            - if: steps.package-tools-cache.outputs.cache-hit != 'true'
-              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              with:
-                  path: ~/.cache/porelo-apt/rpm
-                  key: ${{ steps.package-tools.outputs.key }}
-
-            # validate runs check-actions, check-shared, check-citations and check-readmes. A dispatch with publish_only
+            # validate runs check-actions, check-fetches, check-shared, check-citations and check-readmes. A dispatch with publish_only
             # on main skips the tests.
             - name: Build, tests, the executable and its package, and the shared checks
               env:
@@ -247,11 +223,11 @@ jobs:
                   fi
                   tail -1 "$GITHUB_OUTPUT"
 
-            # Over Artifactory's REST interface with curl alone, so no downloaded tool runs beside the token, which
-            # reaches curl on standard input, never a file or a command line. A .deb without its properties is stored
-            # and never indexed.
+            # A .deb without its properties is stored and never indexed.
             - name: Publish the packages
-              timeout-minutes: 5
+              # Longer than twice the 15 minutes a host that is down is asked again, so a call that came through late
+              # does not cut the next one off.
+              timeout-minutes: 35
               if: steps.publishes.outputs.publish == 'true'
               env:
                   JF_URL: ${{ vars.JF_URL }}
@@ -265,6 +241,8 @@ jobs:
                   esac
                   [ -n "$JF_ACCESS_TOKEN" ] || { echo "::error::secret JF_ACCESS_TOKEN is not set"; exit 1; }
                   base="${JF_URL%/}/artifactory"
+                  . .github/scripts/artifactory.sh
+                  answer="$RUNNER_TEMP/artifactory-answer"
                   # A glob that matches several files would shift put's arguments and upload the wrong thing.
                   only() {
                       [ "$#" = 1 ] && [ -f "$1" ] || { echo "::error::expected one package, matched: $*" >&2; exit 1; }
@@ -283,8 +261,8 @@ jobs:
                   # answer other than there or not there stops the release.
                   absent() {
                       local status
-                      status="$(curl -sS --retry 5 --retry-all-errors --proto =https --max-time 30 -I -o /dev/null -w '%{http_code}' "$base/$1")" \
-                          || { echo "::error::$1 could not be read, so whether it is published is unknown"; exit 1; }
+                      ART_ATTEMPT=30 art_ask "$answer" -I "$base/$1"
+                      status="$(cat "$answer.status")"
                       case "$status" in
                           404) ;;
                           *) echo "::error::$1 answered $status: it is published already, or that is unknown"; exit 1 ;;
@@ -298,20 +276,19 @@ jobs:
                       done
                   fi
                   # Assigned first, so a checksum that cannot be computed stops here instead of sending an empty header,
-                  # which curl drops. Only a 2xx is an upload: curl's -f passes a redirect, which put does not follow, so
-                  # the token stays with this host.
+                  # which curl drops. Only a 2xx is an upload: a redirect is not followed, so the token stays with
+                  # this host.
                   put() {
                       local sha1 sha256 status
                       sha1="$(sha1sum "$1" | cut -d' ' -f1)"
                       sha256="$(sha256sum "$1" | cut -d' ' -f1)"
                       echo "  put   $2$(basename "$1")"
-                      status="$(printf 'header = "Authorization: Bearer %s"\n' "$JF_ACCESS_TOKEN" \
-                          | curl -fsS --retry 5 --retry-all-errors --proto =https --max-time 120 -K - -o /dev/null -w '%{http_code}' -T "$1" \
-                              -H "X-Checksum-Sha1: $sha1" -H "X-Checksum-Sha256: $sha256" \
-                              "$base/$2$(basename "$1")${3:+;$3}")"
+                      ART_TOKEN=1 art_ask "$answer" -T "$1" -H "X-Checksum-Sha1: $sha1" -H "X-Checksum-Sha256: $sha256" \
+                          "$base/$2$(basename "$1")${3:+;$3}"
+                      status="$(cat "$answer.status")"
                       case "$status" in
                           2??) ;;
-                          *) echo "::error::Artifactory answered $status to the upload of $(basename "$1"), not a 2xx"; exit 1 ;;
+                          *) echo "::error::Artifactory answered $status to the upload of $(basename "$1"), not a 2xx: $(head -c 300 "$answer")"; exit 1 ;;
                       esac
                   }
                   for ((i = 0; i < ${#pairs[@]}; i += 3)); do
@@ -323,6 +300,9 @@ jobs:
             # Uploaded is not installable: indexing is asynchronous and fails silently. Read anonymously, as an installer
             # sees it, and it must name the very file just uploaded: yesterday's build in the index would pass otherwise.
             - name: The packages are indexed, not merely stored
+              # Longer than twice the 15 minutes a host that is down is asked again, so a call that came through late
+              # does not cut the next one off.
+              timeout-minutes: 35
               if: steps.publishes.outputs.publish == 'true'
               env:
                   JF_URL: ${{ vars.JF_URL }}
@@ -334,14 +314,26 @@ jobs:
                       [ "$#" = 1 ] && [ -f "$1" ] || { echo "::error::expected one package, matched: $*" >&2; exit 1; }
                       echo "$1"
                   }
+                  . .github/scripts/artifactory.sh
+                  # Asked outside any condition, so a host that is down ends the step by the rule, not by 20 reads of it.
+                  fetched() {
+                      ART_ATTEMPT=30 art_ask "$1" -L "$2"
+                      [ "$(cat "$1.status")" = 200 ] || : > "$1"
+                  }
+                  indexes="$RUNNER_TEMP/indexes"
+                  mkdir -p "$indexes"
+                  read_indexes() {
+                      local location
+                      fetched "$indexes/Packages" "$base/porelo-dist-deb/dists/${CHANNEL}/main/binary-amd64/Packages"
+                      fetched "$indexes/repomd.xml" "$base/porelo-dist-rpm/${CHANNEL}/repodata/repomd.xml"
+                      location="$(sed -n 's/.*<location href="\([^"]*primary.xml.gz\)".*/\1/p' "$indexes/repomd.xml" | head -1)"
+                      : > "$indexes/primary.xml.gz"
+                      [ -z "$location" ] || fetched "$indexes/primary.xml.gz" "$base/porelo-dist-rpm/${CHANNEL}/$location"
+                  }
                   indexed() {
-                      local packages location primary
-                      packages="$(curl -sSfL --retry 5 --retry-all-errors --proto =https --proto-redir =https --max-time 20 "$base/porelo-dist-deb/dists/${CHANNEL}/main/binary-amd64/Packages")" || return 1
-                      grep -qxF "Filename: pool/main/p/porelo-ecosystem-$1/$2" <<< "$packages" || return 1
-                      location="$(curl -sSfL --retry 5 --retry-all-errors --proto =https --proto-redir =https --max-time 20 "$base/porelo-dist-rpm/${CHANNEL}/repodata/repomd.xml" \
-                          | sed -n 's/.*<location href="\([^"]*primary.xml.gz\)".*/\1/p' | head -1)" || return 1
-                      [ -n "$location" ] || return 1
-                      primary="$(curl -sSfL --retry 5 --retry-all-errors --proto =https --proto-redir =https --max-time 20 "$base/porelo-dist-rpm/${CHANNEL}/$location" | gunzip)" || return 1
+                      local primary
+                      grep -qxF "Filename: pool/main/p/porelo-ecosystem-$1/$2" "$indexes/Packages" || return 1
+                      primary="$(gunzip -c "$indexes/primary.xml.gz" 2> /dev/null)" || return 1
                       grep -qF "$3" <<< "$primary"
                   }
                   probed=0
@@ -353,6 +345,7 @@ jobs:
                       rpm="$(basename "$(only "adapters/$tool"/target/*.rpm)")"
                       found=false
                       for attempt in $(seq 1 20); do
+                          read_indexes
                           if indexed "$tool" "$deb" "$rpm"; then
                               echo "indexed: $deb and $rpm"
                               found=true
@@ -364,6 +357,26 @@ jobs:
                       probed=$((probed + 1))
                   done
                   [ "$probed" -gt 0 ] || { echo "::error::no adapter's package was found to probe"; exit 1; }
+
+            # The tool is fetched before the token is set, and only the next step holds it.
+            - name: The tool that writes the second copies
+              if: steps.publishes.outputs.publish == 'true' && github.ref == 'refs/heads/main'
+              run: ./mvnw -B -q -s settings.xml -N -Pci-tools dependency:build-classpath -Dmdep.outputFile=target/cp.txt
+
+            - name: The second copies of what is pinned
+              timeout-minutes: 25
+              if: steps.publishes.outputs.publish == 'true' && github.ref == 'refs/heads/main'
+              env:
+                  JF_URL: ${{ vars.JF_URL }}
+                  JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
+              run: |
+                  set -eu
+                  case "${JF_URL:-}" in
+                      https://?*) ;;
+                      *) echo "::error::variable JF_URL is '${JF_URL:-}', not an https:// address the token may go to"; exit 1 ;;
+                  esac
+                  [ -n "${JF_ACCESS_TOKEN:+set}" ] || { echo "::error::secret JF_ACCESS_TOKEN is not set"; exit 1; }
+                  java -cp "$(cat target/cp.txt)" org.fuin.porelo.release.Main pinned-mirror
 
             # Even after a failure, so what the job fetched is not asked of Central again.
             - if: always()
