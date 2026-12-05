@@ -17,7 +17,7 @@
         <adapter.packages.skip>false</adapter.packages.skip>
         <adapter.mainClass>org.fuin.porelo.ecosystem.maven.MavenEcosystem</adapter.mainClass>
         <adapter.summary>Recognizes what a Maven checkout needs, for Porelo</adapter.summary>
-        <adapter.description>Installs one program under /usr/libexec/porelo/ecosystems, where the porelo binary finds its ecosystem adapters. It reads a checkout's poms and the person's Maven settings, runs no project code and opens no connection.</adapter.description>
+        <adapter.description>Installs one program as /usr/libexec/porelo/adapters/maven/adapter, where the porelo binary finds its adapters. It reads a checkout's poms and the person's Maven settings, runs no project code and opens no connection.</adapter.description>
         <adapter.license>GPL-3.0-or-later AND Apache-2.0 AND EPL-2.0 AND BSD-3-Clause AND MIT AND BSD-2-Clause AND xpp AND GPL-2.0-only WITH Classpath-exception-2.0</adapter.license>
     </properties>
     <dependencies>

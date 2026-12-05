@@ -40,7 +40,7 @@ import org.jspecify.annotations.Nullable;
  * Porelo reads two values under one key as a disagreement.
  */
 public final class MavenEcosystem implements Ecosystem {
-    /** The name its executable is installed under. */
+    /** The name of its adapter directory, which its {@code describe} answers. */
     public static final String NAME = "maven";
 
     // A vendor reads it as who asks.

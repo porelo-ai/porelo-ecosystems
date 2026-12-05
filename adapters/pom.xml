@@ -172,11 +172,11 @@
                                         <dataSet>
                                             <data>
                                                 <src>${project.build.directory}/${project.artifactId}</src>
-                                                <dst>${adapter.name}</dst>
+                                                <dst>adapter</dst>
                                                 <type>file</type>
                                                 <mapper>
                                                     <type>perm</type>
-                                                    <prefix>/usr/libexec/porelo/ecosystems</prefix>
+                                                    <prefix>/usr/libexec/porelo/adapters/${adapter.name}</prefix>
                                                     <filemode>755</filemode>
                                                     <user>root</user>
                                                     <group>root</group>
@@ -248,8 +248,16 @@
                                     <skip>true</skip>
                                 </signature>
                                 <entries>
+                                    <!-- Owned, so removing the package removes the adapter's directory too. -->
                                     <entry>
-                                        <name>/usr/libexec/porelo/ecosystems/${adapter.name}</name>
+                                        <name>/usr/libexec/porelo/adapters/${adapter.name}</name>
+                                        <directory>true</directory>
+                                        <mode>0755</mode>
+                                        <user>root</user>
+                                        <group>root</group>
+                                    </entry>
+                                    <entry>
+                                        <name>/usr/libexec/porelo/adapters/${adapter.name}/adapter</name>
                                         <file>${project.build.directory}/${project.artifactId}</file>
                                         <mode>0755</mode>
                                         <user>root</user>

@@ -60,10 +60,13 @@ unknown or not placed, with their file and line.
 
 ## Where Porelo looks for adapters
 
-An adapter is installed under its ecosystem's name in one of these directories; the first one holding a name wins:
+An adapter is installed as the file `adapter` in a directory named for it, `adapters/maven/` for this one, under one
+of these places; the first one holding a name wins:
 
-1. `$XDG_DATA_HOME/porelo/ecosystems`, for one account;
-2. `/usr/libexec/porelo/ecosystems`, where the package puts it.
+1. `$XDG_DATA_HOME/porelo`, for one account;
+2. `/usr/libexec/porelo`, where the package puts it.
+
+The directory's name must equal the name the adapter's `describe` answers, `maven`, or Porelo refuses it.
 
 `porelo ecosystems` lists what Porelo found, each with its path, or why it was refused.
 

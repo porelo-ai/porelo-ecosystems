@@ -151,7 +151,7 @@ jobs:
                   # Only the Maven adapter packages yet; an adapter with other functions or kinds brings its own line.
                   answers() {
                       local said expected
-                      said="$(env -i "$1/usr/libexec/porelo/ecosystems/$tool" describe)"
+                      said="$(env -i "$1/usr/libexec/porelo/adapters/$tool/adapter" describe)"
                       expected="{\"adapter\":\"$tool\",\"services\":[{\"name\":\"build-tool\",\"contract\":\"Ecosystem\",\"version\":4,\"functions\":[\"detect\",\"configure\",\"resolve\",\"offered-credentials\",\"offered-secret\"],\"credentialKinds\":[\"basic\",\"header\"]}]}"
                       echo "  $2 answers $said"
                       [ "$said" = "$expected" ] \

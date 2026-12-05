@@ -1,0 +1,2 @@
+title: The Maven adapter's packages install it as /usr/libexec/porelo/adapters/maven/adapter, in its own adapter directory where Porelo finds every adapter, and nothing under /usr/libexec/porelo/ecosystems any more.
+type: changed

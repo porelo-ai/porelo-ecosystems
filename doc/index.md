@@ -52,7 +52,7 @@ To see that Porelo finds it, list the adapters it found:
 porelo ecosystems
 ```
 
-The answer names `maven` with its path, `/usr/libexec/porelo/ecosystems/maven`. Porelo recommends the package and
+The answer names `maven` with its path, `/usr/libexec/porelo/adapters/maven/adapter`. Porelo recommends the package and
 does not need it, so it can be left out or removed at any time.
 
 ## A short technical overview

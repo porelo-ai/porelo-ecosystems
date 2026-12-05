@@ -8,6 +8,6 @@ Depends: porelo, libc6 (>= [[package.glibc.floor]]), zlib1g (>= 1:[[package.zlib
 Maintainer: Michael Schnell <michael@fuin.org>
 Homepage: https://github.com/porelo-ai/porelo-ecosystems
 Description: Recognizes what a Maven checkout needs, for Porelo
- Installs one program under /usr/libexec/porelo/ecosystems, where the porelo
- binary finds its ecosystem adapters. It reads a checkout's poms and the
- person's Maven settings, runs no project code and opens no connection.
+ Installs one program as /usr/libexec/porelo/adapters/maven/adapter, where the
+ porelo binary finds its adapters. It reads a checkout's poms and the person's
+ Maven settings, runs no project code and opens no connection.

@@ -65,7 +65,7 @@ class CopyrightTest {
     void theExecutablesLicensesStandOnOneLine() throws Exception {
         final List<String> lines =
                 Files.readAllLines(Path.of("src/deb/copyright/copyright"), StandardCharsets.UTF_8);
-        final int files = lines.indexOf("Files: usr/libexec/porelo/ecosystems/maven");
+        final int files = lines.indexOf("Files: usr/libexec/porelo/adapters/maven/adapter");
         assertThat(files).as("the executable has its paragraph").isNotNegative();
         final int license = files + 2;
         assertThat(lines.get(license))
