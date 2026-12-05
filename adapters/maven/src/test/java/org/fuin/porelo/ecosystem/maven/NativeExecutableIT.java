@@ -33,11 +33,12 @@ import org.junit.jupiter.api.io.TempDir;
 class NativeExecutableIT {
     @TempDir Path root;
 
-    // Under the name it is installed by: Porelo refuses one that calls itself anything else.
+    // As the package installs it, in an adapter directory named for it: Porelo refuses one whose
+    // directory names anything else.
     private Path executable() throws IOException {
-        Path bin = Files.createDirectories(root.resolve("bin"));
+        Path dir = Files.createDirectories(root.resolve("adapters").resolve(MavenEcosystem.NAME));
         return Files.copy(
-                Path.of(System.getProperty("test.native.executable")), bin.resolve("maven"));
+                Path.of(System.getProperty("test.native.executable")), dir.resolve("adapter"));
     }
 
     private Fixture checkout() throws IOException {
