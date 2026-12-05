@@ -92,7 +92,8 @@ names no build tool. What an adapter answers becomes a tools draft and a rules d
   read it against anything.
 - **A broken or huge file gets an answer, not a crash**: limits on size, XML without DTDs or fetching.
 - **Every value names its file and line, and where that stands**: the person's own files, the checkout, or the machine.
-  A credential is named by its id only, and its value appears nowhere.
+  A credential is named by its id only; its plain value appears only in the reply of `offered-secret`, asked after the
+  person confirmed that offer, and nowhere else.
 - **Porelo's contract comes from Core**, in `porelo`'s `ecosystems/api`. Logic that does not need it, such as what a pom
   and the person's settings say about repository hosts, is built and tested without it.
 - **Under `GPL-3.0-or-later`, and nothing goes to Maven Central.** An adapter is a native executable in a package of its own, found at run time over the contract; nothing builds against an artifact here.

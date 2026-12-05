@@ -4,7 +4,6 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -44,7 +43,6 @@ import org.apache.maven.model.profile.activation.FileProfileActivator;
 import org.apache.maven.model.profile.activation.ProfileActivator;
 import org.apache.maven.model.profile.activation.PropertyProfileActivator;
 import org.apache.maven.model.root.RootLocator;
-import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.Origin;
 import org.fuin.porelo.ecosystem.shared.OwnFile;
 import org.fuin.porelo.ecosystem.shared.Place;
@@ -57,8 +55,6 @@ import org.jspecify.annotations.Nullable;
  */
 public final class RepositoryHosts {
     private static final String ENV_PREFIX = "env.";
-    private static final Pattern WRAPPER_DISTRIBUTION =
-            Pattern.compile(".*/(apache-maven-[^/\\s]+?)\\.(?:zip|tar\\.gz)");
     private static final String EXTENSIONS = ".mvn/extensions.xml";
     private static final Pattern EXPRESSION = Pattern.compile("\\$\\{([^}]+)}");
     private static final String EXTENSION_LOADED =
@@ -118,72 +114,22 @@ public final class RepositoryHosts {
     /** Reads a checkout, handing each pom's effective model to what else needs it. */
     static RepositoryHostsAnswer read(Path checkout, Path home, BiConsumer<Model, Places> reader)
             throws IOException {
-        Path absoluteHome = home.toAbsolutePath();
-        Path absoluteCheckout = checkout.toAbsolutePath();
-        MavenOptions options = MavenOptions.read(absoluteCheckout);
-        // Maven reads only the file -s names: the config's, else the one the checkout's workflow
-        // passes.
-        String named = options.settings();
-        if (named == null) {
-            named =
-                    OwnSettings.of(absoluteCheckout, options)
-                            .finding()
-                            .map(Finding::value)
-                            .orElse(null);
-        }
-        Path settingsFile =
-                named == null
-                        ? absoluteHome.resolve(".m2").resolve("settings.xml")
-                        : absoluteCheckout.resolve(named);
-        String namedGlobal = options.globalSettings();
-        Places places =
-                namedGlobal == null
-                        ? new Places(absoluteCheckout, absoluteHome, settingsFile)
-                        : new Places(
-                                absoluteCheckout,
-                                absoluteHome,
-                                settingsFile,
-                                absoluteCheckout.resolve(namedGlobal));
-        Path globalFile =
-                namedGlobal != null
-                        ? absoluteCheckout.resolve(namedGlobal)
-                        : wrapperSettings(absoluteCheckout, absoluteHome);
+        SettingsFiles files = SettingsFiles.of(checkout, home);
+        Places places = files.places();
+        MavenOptions options = files.options();
+        Path globalFile = files.global();
         UserSettings global =
                 globalFile == null
                         ? UserSettings.NONE
                         : SettingsReader.read(globalFile, options, places);
-        UserSettings settings = SettingsReader.read(settingsFile, options, places).over(global);
+        UserSettings settings = SettingsReader.read(files.settings(), options, places).over(global);
         String localRepository = options.property("maven.repo.local");
         List<Path> roots =
                 localRoots(
                         localRepository != null ? localRepository : settings.localRepository(),
-                        absoluteHome);
-        return new RepositoryHosts(places, settingsFile, settings, roots, options, reader)
+                        files.home());
+        return new RepositoryHosts(places, files.settings(), settings, roots, options, reader)
                 .answer(globalFile);
-    }
-
-    // The installation the wrapper unpacked, as the only one a home holds for a build to use.
-    private static @Nullable Path wrapperSettings(Path checkout, Path home) throws IOException {
-        Optional<Matcher> named =
-                WrapperProperties.read(checkout)
-                        .flatMap(WrapperProperties::url)
-                        .map(WRAPPER_DISTRIBUTION::matcher)
-                        .filter(Matcher::matches);
-        if (named.isEmpty()) {
-            return null;
-        }
-        Matcher name = named.get();
-        Path unpacked = home.resolve(".m2/wrapper/dists").resolve(name.group(1));
-        if (!Files.isDirectory(unpacked)) {
-            return null;
-        }
-        try (Stream<Path> files = Files.find(unpacked, 4, RepositoryHosts::isConfSettings)) {
-            return files.sorted().findFirst().orElse(null);
-        }
-    }
-
-    private static boolean isConfSettings(Path file, BasicFileAttributes attributes) {
-        return attributes.isRegularFile() && file.endsWith("conf/settings.xml");
     }
 
     private RepositoryHostsAnswer answer(@Nullable Path globalFile) {
@@ -655,7 +601,7 @@ public final class RepositoryHosts {
         UserSettings.Server server = settings.servers().get(id);
         return server == null
                 ? new ServerReference(id, false, repositoryPlace)
-                : new ServerReference(id, true, server.place(), server.credential());
+                : new ServerReference(id, true, server.place());
     }
 
     private void answerConditionalProfiles(ModelBuildingResult result, String modelId) {

@@ -18,6 +18,9 @@ import org.fuin.porelo.ecosystem.api.EcosystemRefused;
 import org.fuin.porelo.ecosystem.api.Extension;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.Offer;
+import org.fuin.porelo.ecosystem.api.OfferGone;
+import org.fuin.porelo.ecosystem.api.Offers;
 import org.fuin.porelo.ecosystem.api.Repository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -82,9 +85,146 @@ class MavenEcosystemTest {
                                                 "version",
                                                 4,
                                                 "functions",
-                                                List.of("detect", "configure", "resolve"),
+                                                List.of(
+                                                        "detect",
+                                                        "configure",
+                                                        "resolve",
+                                                        "offered-credentials",
+                                                        "offered-secret"),
                                                 "credentialKinds",
                                                 List.of("basic", "header")))));
+    }
+
+    /**
+     * Harm prevented: Porelo stores the person's credential at another address, under another login
+     * or from another file than the settings name, or takes a typed one for plain.
+     */
+    @Nested
+    class TheOffers {
+        private static final String RELEASES = "https://repo.example.org/maven/releases/";
+        private static final String GITLAB = "https://gitlab.example/api/v4/packages/maven/";
+
+        @Test
+        void eachOfferReachesPoreloWithItsAddressLoginAndPlace() throws IOException {
+            f.pom(
+                            "pom.xml",
+                            project(
+                                    "app",
+                                    "<repositories><repository><id>corp</id><url>"
+                                            + RELEASES
+                                            + "</url></repository><repository><id>gl</id><url>"
+                                            + GITLAB
+                                            + "</url></repository></repositories>"))
+                    .settings(
+                            """
+                            <settings><servers>
+                              <server><id>corp</id><username>builder</username><password>s3cr3t-plain</password></server>
+                              <server><id>gl</id><configuration><httpHeaders><property>
+                                <name>Private-Token</name><value>{s3cr3tEncrypted=}</value>
+                              </property></httpHeaders></configuration></server>
+                              <server><id>none</id><username>u</username><password>p</password></server>
+                            </servers></settings>
+                            """);
+
+            Offers offers = new MavenEcosystem().offeredCredentials(f.checkout, f.home);
+
+            assertThat(offers.offers())
+                    .as("the address with its path, the login apart from the secret, typed kept")
+                    .containsExactly(
+                            new Offer(
+                                    "corp",
+                                    RELEASES,
+                                    Offer.Named.CHECKOUT,
+                                    Offer.Kind.BASIC,
+                                    "builder",
+                                    "",
+                                    ".m2/settings.xml",
+                                    2,
+                                    Offer.Origin.YOURS,
+                                    false),
+                            new Offer(
+                                    "gl",
+                                    GITLAB,
+                                    Offer.Named.CHECKOUT,
+                                    Offer.Kind.HEADER,
+                                    "",
+                                    "Private-Token",
+                                    ".m2/settings.xml",
+                                    3,
+                                    Offer.Origin.YOURS,
+                                    true));
+            assertThat(offers.notOffered()).as("a server no build reaches is not named").isEmpty();
+            assertThat(offers.toString()).doesNotContainIgnoringCase("s3cr3t");
+        }
+
+        @Test
+        void aServerThatCannotBeARecordReachesPoreloWithItsReason() throws IOException {
+            f.pom("pom.xml", project("app", repository("corp", RELEASES)))
+                    .settings(
+                            """
+                            <settings><servers>
+                              <server><id>corp</id><password>s3cr3t-plain</password></server>
+                            </servers></settings>
+                            """);
+
+            assertThat(new MavenEcosystem().offeredCredentials(f.checkout, f.home).notOffered())
+                    .as("named with why, at its place")
+                    .singleElement()
+                    .satisfies(
+                            n -> {
+                                assertThat(n.id()).isEqualTo("corp");
+                                assertThat(n.reason()).contains("no username");
+                                assertThat(n.file()).isEqualTo(".m2/settings.xml");
+                                assertThat(n.line()).isEqualTo(2);
+                                assertThat(n.origin()).isEqualTo(Offer.Origin.YOURS);
+                            });
+        }
+
+        @Test
+        void theSecretOfAPlainOfferIsAnswered() throws IOException {
+            f.pom("pom.xml", project("app", repository("corp", RELEASES)))
+                    .settings(
+                            "<settings><servers><server><id>corp</id><username>builder</username>"
+                                    + "<password>s3cr3t-plain</password></server></servers></settings>");
+
+            assertThat(new MavenEcosystem().offeredSecret(f.checkout, f.home, "corp"))
+                    .as("the password alone")
+                    .isEqualTo("s3cr3t-plain");
+        }
+
+        @Test
+        void anOfferGoneIsTheContractsOfferGone() throws IOException {
+            f.pom("pom.xml", project("app", repository("corp", RELEASES)))
+                    .settings(
+                            "<settings><servers><server><id>corp</id><username>builder</username>"
+                                    + "<password>{s3cr3tEncrypted=}</password></server></servers></settings>");
+
+            assertThatThrownBy(() -> new MavenEcosystem().offeredSecret(f.checkout, f.home, "corp"))
+                    .as("a typed offer has no secret to give, and the wire says so by name")
+                    .isInstanceOfSatisfying(
+                            OfferGone.class, e -> assertThat(e.id()).isEqualTo("corp"))
+                    .message()
+                    .doesNotContain("s3cr3t");
+        }
+
+        @Test
+        void aDirectoryWithoutAPomIsNotRecognizedForEither() {
+            MavenEcosystem adapter = new MavenEcosystem();
+
+            assertThatThrownBy(() -> adapter.offeredCredentials(f.checkout, f.home))
+                    .as("the contract tells this apart from no offers")
+                    .isInstanceOfSatisfying(
+                            EcosystemRefused.class,
+                            e ->
+                                    assertThat(e.reason())
+                                            .isEqualTo(EcosystemRefused.Reason.NOT_RECOGNIZED));
+            assertThatThrownBy(() -> adapter.offeredSecret(f.checkout, f.home, "corp"))
+                    .isInstanceOfSatisfying(
+                            EcosystemRefused.class,
+                            e ->
+                                    assertThat(e.reason())
+                                            .isEqualTo(EcosystemRefused.Reason.NOT_RECOGNIZED));
+        }
     }
 
     /** Harm prevented: Porelo offers an adapter for a directory that holds nothing of its tool. */
@@ -1787,57 +1927,35 @@ class MavenEcosystemTest {
                     .doesNotContain("hunter2");
         }
 
-        /**
-         * Harm prevented: the person stores a credential the broker cannot send, or a secret's
-         * value reaches the answer.
-         */
+        /** Harm prevented: a secret's value, or a hint at it, reaches the answer. */
         @ParameterizedTest
-        @CsvSource(
-                delimiter = '|',
-                value = {
-                    "<username>u</username><password>s3cr3t-plain</password>|basic|Base64",
-                    "<username>u</username><password>${env.REPO_TOKEN}</password>|basic|REPO_TOKEN",
-                    "<username>u</username><password>{s3cr3tMaven3=}</password>|basic|does not"
-                            + " decrypt",
+        @ValueSource(
+                strings = {
+                    "<username>s3cr3t-user</username><password>s3cr3t-plain</password>",
+                    "<username>u</username><password>${env.S3CR3T_TOKEN}</password>",
+                    "<username>u</username><password>{s3cr3tMaven3=}</password>",
                     "<username>u</username><password>{[name=master,version=4.0]s3cr3tMaven4=}"
-                            + "</password>|basic|does not decrypt",
-                    "<configuration><httpHeaders><property><name>Private-Token</name>"
+                            + "</password>",
+                    "<configuration><httpHeaders><property><name>S3cr3t-Token</name>"
                             + "<value>s3cr3t-header</value></property></httpHeaders>"
-                            + "</configuration>|header:Private-Token|token",
-                    "<configuration><httpHeaders><property><name>Private-Token</name>"
-                            + "<value>{s3cr3tMaven3=}</value></property></httpHeaders>"
-                            + "</configuration>|header:Private-Token|does not decrypt",
-                    "<privateKey>/keys/s3cr3t-key</privateKey><passphrase>s3cr3t-pass</passphrase>"
-                            + "|unsupported|private key",
-                    "<configuration><httpHeaders><property><name/>"
-                            + "<value>s3cr3t-header</value></property></httpHeaders>"
-                            + "</configuration>|unsupported|no name",
+                            + "</configuration>",
+                    "<privateKey>/keys/s3cr3t-key</privateKey><passphrase>s3cr3t-pass</passphrase>",
                     "<username>u</username><password>s3cr3t-plain</password>"
                             + "<configuration><httpHeaders><property><name>X-Custom</name>"
                             + "<value>s3cr3t-header</value></property></httpHeaders>"
-                            + "</configuration>|unsupported|both"
+                            + "</configuration>"
                 })
-        void aCredentialSaysItsKindAndWhatToStoreButNeverItsValue(
-                String server, String kind, String toStore) throws IOException {
+        void aCredentialIsNamedByItsIdAloneWhateverItSends(String server) throws IOException {
             f.pom("pom.xml", project("child", repository("corp", "https://nexus.example.org/m")))
                     .settings(
                             "<settings><servers><server><id>corp</id>"
                                     + server
                                     + "</server></servers></settings>");
 
-            Finding stated = only("credential-kind.corp");
-
-            assertThat(stated.value()).as("what the broker reads").isEqualTo(kind);
-            assertThat(stated.note()).as("what the person stores").contains(toStore);
-            assertThat(List.of(stated.file(), stated.line()))
-                    .as("at the server it stands for")
-                    .isEqualTo(
-                            List.of(
-                                    only("credential.corp").file(),
-                                    only("credential.corp").line()));
+            assertThat(only("credential.corp").value()).as("by its id").isEqualTo("corp");
             assertThat(detect().asMap().toString())
-                    .as("no secret's value, encrypted or not")
-                    .doesNotContain("s3cr3t");
+                    .as("no secret's value, encrypted or not, no login, no header's name")
+                    .doesNotContainIgnoringCase("s3cr3t");
         }
 
         /**

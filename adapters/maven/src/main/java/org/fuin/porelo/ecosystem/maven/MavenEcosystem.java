@@ -18,8 +18,13 @@ import org.fuin.porelo.ecosystem.api.EcosystemRefused;
 import org.fuin.porelo.ecosystem.api.Extension;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.NotOffered;
+import org.fuin.porelo.ecosystem.api.Offer;
+import org.fuin.porelo.ecosystem.api.OfferGone;
+import org.fuin.porelo.ecosystem.api.Offers;
 import org.fuin.porelo.ecosystem.api.Repository;
 import org.fuin.porelo.ecosystem.shared.Answers;
+import org.fuin.porelo.ecosystem.shared.Origin;
 import org.fuin.porelo.ecosystem.shared.Place;
 import org.fuin.porelo.ecosystem.shared.ToolUnavailable;
 import org.fuin.porelo.ecosystem.shared.UnknownValue;
@@ -50,7 +55,9 @@ public final class MavenEcosystem implements Ecosystem {
                             List.of("basic", "header"),
                             "detect",
                             "configure",
-                            "resolve"));
+                            "resolve",
+                            "offered-credentials",
+                            "offered-secret"));
 
     private final Function<String, @Nullable String> environment;
     private final BiFunction<Map<String, String>, LimitFactors, VendorFetch> vendors;
@@ -178,6 +185,36 @@ public final class MavenEcosystem implements Ecosystem {
     }
 
     @Override
+    public Offers offeredCredentials(Path directory, Path home) {
+        CredentialOffers.Answer answer;
+        try {
+            answer = CredentialOffers.of(directory, home);
+        } catch (NotAMavenCheckoutException e) {
+            throw new EcosystemRefused(EcosystemRefused.Reason.NOT_RECOGNIZED, "");
+        } catch (IOException e) {
+            throw new EcosystemRefused(
+                    EcosystemRefused.Reason.UNREADABLE, String.valueOf(e.getMessage()));
+        }
+        return new Offers(
+                answer.offers().stream().map(MavenEcosystem::ofOffer).toList(),
+                answer.notOffered().stream().map(MavenEcosystem::ofNotOffered).toList());
+    }
+
+    @Override
+    public String offeredSecret(Path directory, Path home, String id) {
+        try {
+            return CredentialOffers.secret(directory, home, id);
+        } catch (CredentialOffers.OfferGone e) {
+            throw new OfferGone(e.id());
+        } catch (NotAMavenCheckoutException e) {
+            throw new EcosystemRefused(EcosystemRefused.Reason.NOT_RECOGNIZED, "");
+        } catch (IOException e) {
+            throw new EcosystemRefused(
+                    EcosystemRefused.Reason.UNREADABLE, String.valueOf(e.getMessage()));
+        }
+    }
+
+    @Override
     public List<File> configure(List<Repository> repositories) {
         return MavenSettingsFile.of(repositories);
     }
@@ -205,24 +242,13 @@ public final class MavenEcosystem implements Ecosystem {
         if (!server.known()) {
             return List.of(asHost);
         }
-        Finding named =
+        return List.of(
+                asHost,
                 Answers.rule(
                         "credential." + server.id(),
                         server.id(),
                         server.place(),
-                        "named by " + noteOf(host) + "; its value is not read");
-        Credential sent = server.credential();
-        if (sent == null) {
-            return List.of(asHost, named);
-        }
-        return List.of(
-                asHost,
-                named,
-                Answers.rule(
-                        "credential-kind." + server.id(),
-                        sent.kind(),
-                        server.place(),
-                        sent.toStore()));
+                        "named by " + noteOf(host) + "; its value is not read"));
     }
 
     private static String noteOf(RepositoryHost host) {
@@ -246,6 +272,39 @@ public final class MavenEcosystem implements Ecosystem {
 
     private static String withoutEndSlash(String url) {
         return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+    }
+
+    private static Offer ofOffer(CredentialOffers.Offer offer) {
+        Place place = offer.place();
+        return new Offer(
+                offer.id(),
+                offer.address(),
+                Offer.Named.valueOf(offer.addressFrom().name()),
+                offer.kind() == CredentialOffers.Kind.BASIC ? Offer.Kind.BASIC : Offer.Kind.HEADER,
+                offer.login(),
+                offer.header(),
+                place.file(),
+                place.line(),
+                settingsOrigin(place),
+                offer.typed());
+    }
+
+    private static NotOffered ofNotOffered(CredentialOffers.NotOffered notOffered) {
+        Place place = notOffered.place();
+        return new NotOffered(
+                notOffered.id(),
+                notOffered.reason(),
+                place.file(),
+                place.line(),
+                settingsOrigin(place));
+    }
+
+    // CredentialOffers reads no server of the checkout's own settings.
+    private static Offer.Origin settingsOrigin(Place place) {
+        if (place.origin() == Origin.CHECKOUT) {
+            throw new IllegalStateException("a checkout's server was offered: " + place.file());
+        }
+        return Offer.Origin.valueOf(place.origin().name());
     }
 
     private static Finding ofUnknown(UnknownValue unknown) {

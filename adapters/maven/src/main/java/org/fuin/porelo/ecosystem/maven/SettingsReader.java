@@ -44,7 +44,6 @@ final class SettingsReader {
     private static final String MIRROR = MIRRORS + "/mirror";
     private static final String SERVERS = "settings/servers";
     private static final String SERVER = SERVERS + "/server";
-    private static final String HEADER = SERVER + "/configuration/httpHeaders/property";
     private static final String PROXIES = "settings/proxies";
     private static final String PROXY = PROXIES + "/proxy";
     private static final String ACTIVE_PROFILES = "settings/activeProfiles";
@@ -74,7 +73,6 @@ final class SettingsReader {
     private @Nullable MirrorDraft mirror;
     private @Nullable RepositoryDraft repository;
     private @Nullable ServerDraft server;
-    private @Nullable HeaderDraft header;
 
     private SettingsReader(Path file, MavenOptions options, Places places) {
         this.file = file;
@@ -168,9 +166,6 @@ final class SettingsReader {
             repository.plugin = true;
         } else if (parent.equals(SERVERS) && name.equals("server")) {
             server = new ServerDraft();
-        } else if (parent.equals(HEADER.substring(0, HEADER.lastIndexOf('/')))
-                && name.equals("property")) {
-            header = new HeaderDraft();
         }
         if (name.equals("localRepository") && parent.equals("settings")) {
             localRepository = text(reader);
@@ -182,9 +177,6 @@ final class SettingsReader {
             return;
         }
         if (parent.equals(SERVER) && server != null && takeServer(reader, name, line)) {
-            return;
-        }
-        if (parent.equals(HEADER) && header != null && takeHeader(reader, name)) {
             return;
         }
         if (name.equals("activeProfile") && parent.equals(ACTIVE_PROFILES)) {
@@ -380,72 +372,31 @@ final class SettingsReader {
         } else if (parent.equals(SERVERS) && name.equals("server")) {
             finishServer(java.util.Objects.requireNonNull(server));
             server = null;
-        } else if (parent.equals(HEADER.substring(0, HEADER.lastIndexOf('/')))
-                && name.equals("property")) {
-            HeaderDraft draft = java.util.Objects.requireNonNull(header);
-            if (server != null && draft.name != null && draft.value != null) {
-                server.headers.add(new Credential.Header(draft.name, draft.value));
-            }
-            header = null;
         }
     }
 
-    // A secret's text is read only for its form, and dropped at once.
+    // Of a server only its id is read: what it sends is the offer's to read, never this pass's.
     private boolean takeServer(XMLStreamReader reader, String name, int line)
             throws XMLStreamException {
+        if (!name.equals("id")) {
+            return false;
+        }
         ServerDraft draft = java.util.Objects.requireNonNull(server);
-        switch (name) {
-            case "id" -> {
-                draft.id = text(reader);
-                draft.line = line;
-            }
-            case "password" ->
-                    draft.password = Credential.Secret.of(reader.getElementText().strip());
-            case "privateKey" -> {
-                reader.getElementText();
-                draft.privateKey = true;
-            }
-            case "username", "passphrase" -> reader.getElementText();
-            default -> {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private boolean takeHeader(XMLStreamReader reader, String name) throws XMLStreamException {
-        HeaderDraft draft = java.util.Objects.requireNonNull(header);
-        switch (name) {
-            case "name" -> draft.name = reader.getElementText().strip();
-            case "value" -> draft.value = Credential.Secret.of(reader.getElementText().strip());
-            default -> {
-                return false;
-            }
-        }
+        draft.id = text(reader);
+        draft.line = line;
         return true;
     }
 
     private void finishServer(ServerDraft draft) {
         if (draft.id != null) {
-            servers.putIfAbsent(
-                    draft.id,
-                    new UserSettings.Server(
-                            places.of(file, draft.line),
-                            Credential.of(draft.password, draft.privateKey, draft.headers)));
+            // Maven adds each server in turn, so the last of an id replaces the one before.
+            servers.put(draft.id, new UserSettings.Server(places.of(file, draft.line)));
         }
     }
 
     private static final class ServerDraft {
         @Nullable String id;
         int line;
-        Credential.@Nullable Secret password;
-        boolean privateKey;
-        final List<Credential.Header> headers = new ArrayList<>();
-    }
-
-    private static final class HeaderDraft {
-        @Nullable String name;
-        Credential.@Nullable Secret value;
     }
 
     private void finishMirror(MirrorDraft draft) {
@@ -526,7 +477,17 @@ final class SettingsReader {
 
     // Maven fills in the settings when it reads them, before any pom's property counts.
     private String text(XMLStreamReader reader) throws XMLStreamException {
-        String written = reader.getElementText().strip();
+        return fillIn(reader.getElementText().strip(), options);
+    }
+
+    /**
+     * Fills in a settings value as Maven does from the properties a build is given.
+     *
+     * @param written the value as written
+     * @param options what the build is given
+     * @return the value, each expression with no property left as written
+     */
+    static String fillIn(String written, MavenOptions options) {
         return EXPRESSION
                 .matcher(written)
                 .replaceAll(

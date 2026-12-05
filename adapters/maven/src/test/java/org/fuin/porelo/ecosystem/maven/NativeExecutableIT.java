@@ -1,6 +1,7 @@
 package org.fuin.porelo.ecosystem.maven;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.fuin.porelo.ecosystem.maven.Fixture.project;
 import static org.fuin.porelo.ecosystem.maven.Fixture.properties;
 import static org.fuin.porelo.ecosystem.maven.Fixture.repository;
@@ -22,6 +23,8 @@ import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystem;
+import org.fuin.porelo.ecosystem.api.OfferGone;
+import org.fuin.porelo.ecosystem.api.Offers;
 import org.fuin.porelo.ecosystem.api.Repository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -97,8 +100,42 @@ class NativeExecutableIT {
                 .isEqualTo(
                         "{\"adapter\":\"maven\",\"services\":[{\"name\":\"build-tool\","
                                 + "\"contract\":\"Ecosystem\",\"version\":4,"
-                                + "\"functions\":[\"detect\",\"configure\",\"resolve\"],"
+                                + "\"functions\":[\"detect\",\"configure\",\"resolve\","
+                                + "\"offered-credentials\",\"offered-secret\"],"
                                 + "\"credentialKinds\":[\"basic\",\"header\"]}]}");
+    }
+
+    /**
+     * Harm prevented: the installed adapter offers the person's credentials differently than the
+     * code does, gives no secret for a plain offer, or answers a gone one with anything but its
+     * contract's error.
+     */
+    @Test
+    void theExecutableOffersTheCredentialsAndGivesAPlainSecret() throws IOException {
+        Fixture f = new Fixture(root);
+        f.pom("pom.xml", project("app", repository("corp", "https://corp.example.org/maven/")))
+                .settings(
+                        """
+                        <settings><servers>
+                          <server><id>corp</id><username>builder</username><password>s3cr3t-native</password></server>
+                        </servers></settings>
+                        """);
+
+        try (InstalledEcosystem adapter = new InstalledEcosystem(executable(), root)) {
+            Offers offers = adapter.offeredCredentials(f.checkout, f.home);
+
+            assertThat(offers)
+                    .as("the same offers as on the JVM")
+                    .isEqualTo(new MavenEcosystem().offeredCredentials(f.checkout, f.home));
+            assertThat(offers.offers()).as("the one server the build reaches").hasSize(1);
+            assertThat(adapter.offeredSecret(f.checkout, f.home, "corp"))
+                    .as("the password alone, over the socket")
+                    .isEqualTo("s3cr3t-native");
+            assertThatThrownBy(() -> adapter.offeredSecret(f.checkout, f.home, "gone"))
+                    .as("an id the settings no longer hold")
+                    .isInstanceOfSatisfying(
+                            OfferGone.class, e -> assertThat(e.id()).isEqualTo("gone"));
+        }
     }
 
     /** Harm prevented: the factors Porelo hands on stop the installed adapter, or pass unread. */

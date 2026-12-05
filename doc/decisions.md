@@ -21,9 +21,19 @@ A value comes from the builder and names the line of its `<url>`; its origin say
 
 The real build runs in the box, so what the box decides is an unknown naming it: `${env.X}`, a system property, and a profile on a JDK, an OS or the environment. A `-D` from `.mvn/maven.config` and a file in the checkout are evaluated.
 
-Three things stay: no code of the project runs, no password appears in an answer, and a broken or huge pom gets an answer rather than a crash.
+Three things stay: no code of the project runs, no password appears in an answer but `offered-secret`'s, asked after the person confirmed that offer, and a broken or huge pom gets an answer rather than a crash.
 
 The decision is about what an adapter answers. It says nothing of the agent's box and its egress.
+
+## The Maven adapter offers the person's credentials
+
+A person who builds with private repositories holds their credentials in Maven's settings already, and typing each into the Porelo-Vault again is the work an adapter should spare. Reading Maven's settings is the adapter's work, so it offers them, one per address a server serves.
+
+- **A plain secret is answered in one function alone, `offered-secret`,** asked only after the person confirmed that offer; the list of offers and every other answer name a credential by its id. The adapter reads the settings again for it and answers nothing for an offer gone or no longer plain, so a secret is held only for that call.
+- **Detect reads no credential at all,** not even its form: only `offered-credentials` and `offered-secret` read a server's values, in a reader of their own.
+- **An encrypted password is never decrypted,** and a value Maven fills in from the environment is not read: such an offer is one the person types, since the adapter runs without the person's environment and Maven's master password is the person's.
+- **A settings file in the checkout is never offered from,** since only the person's own and the machine's settings are theirs to lend; an address a checkout's pom names is offered with that said, and Porelo decides.
+- **What cannot become one of Porelo's records is named with the reason** (a private key, several headers, a password beside a header, a header name Porelo does not send, a username Maven fills in, an address that is not https), never left out silently.
 
 ## An adapter is judged by real builds
 
@@ -52,13 +62,14 @@ What real Maven was measured doing, where a reading suggests otherwise:
 - **Each line of `maven.config` is one argument:** `-s ci/settings.xml` on one line names a file with a space in its name, and Maven stops; on two lines it reads the file.
 - **An empty `<mirrorOfLayouts/>` means any layout**, in both of Maven's selectors, not `default,legacy`.
 - **A settings profile has no modules**, so a `<module>` is never named at the settings.
+- **Of two servers with one id in one settings file, the last is sent**: Maven only warns of the second and adds each server in turn, as its 3.9 code reads; across the files the person's replaces the machine's. An id filled in from `.mvn/maven.config` names the server as its filled-in value.
 
 A pom doubling through 40 levels, and 100,000 uses of a 1 MiB value, end in under two seconds with a 1 GiB heap, as a refusal naming the pom, so filling in needs no bound of its own. This is not measured in a native image.
 
 What stays out of the answer, each named here because no fixture shows it:
 
 - **Builder and comparison differ in version:** the module builds on `maven-model-builder` 3.10.0 and compares with the wrapper's Maven 3.9.15, so what only 3.10 does has no reference. It stays because the comparison runs the Maven a build runs; a wrapper on 3.10 closes it.
-- **A server is matched by id alone,** while Maven 3.10 can hold a credential back from a host not declared for that server, so the answer can call a server known where such a build sends nothing. It stays because only an id is answered, and never a credential's value; a use that stores a credential per host would change it.
+- **A server is matched by id alone,** while Maven 3.10 can hold a credential back from a host not declared for that server, so the answer can call a server known where such a build sends nothing. It stays because an offer at such a host is one the person confirms, and a credential Porelo lends there is sent to a repository the build names.
 - **A settings profile on a property or a file stays an unknown,** though a pom's is evaluated. It stays because an unknown names it rather than guessing; a checkout that needs it answered would change it.
 - **A `-D` or `-P` on the command line is not seen:** it stands in no file, and nothing else can be read for it. A pom's profile left off whose plugins need GraalVM, a package or a script is named at its plugin's line instead, so the person adds what a build that turns it on needs.
 

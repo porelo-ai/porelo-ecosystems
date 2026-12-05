@@ -16,7 +16,8 @@ contract. Porelo names no build tool itself. The contract is described in
 Porelo asks every adapter it finds when a project file is made: by `porelo project init`, or at a first
 `porelo task start` in a checkout without a `project.yml`. First it asks the adapter to describe itself: the Maven
 adapter names one service, `build-tool` on the contract `Ecosystem` at version 4, with the functions `detect`,
-`configure` and `resolve` and the credential kinds `basic` and `header` that Porelo's broker lends its repositories.
+`configure`, `resolve`, `offered-credentials` and `offered-secret` and the credential kinds `basic` and `header` that
+Porelo's broker lends its repositories.
 Porelo refuses an adapter whose describe it does not speak, and calls no function the describe leaves out.
 
 1. **Detect** reads the checkout and the person's own settings for the tool, offline, and returns what it found, each
@@ -26,10 +27,17 @@ Porelo refuses an adapter whose describe it does not speak, and calls no functio
    checksum: the one step that reaches a network. Offline, or on a vendor's failure, the draft says unknown and names
    what was asked. A version open to a known flaw is not taken: for Java 25, no JDK open to CVE-2026-114938 goes into
    a task, neither the vendor's newest nor a JDK the checkout pins itself.
-3. Porelo turns the answer into a draft of `project.yml`: image lines that fetch each tool by its address and checksum,
+3. **Offered credentials** are the repository credentials the person's own Maven settings hold, one offer per
+   address a server serves, so the person stores each with one confirmation instead of typing it anew. An offer names
+   the server's id, the address with its path, the kind with its login or header name, and where the server and the
+   address stand; never a secret. A secret Maven decrypts with its master password or fills in from the build's
+   environment is marked as one the person types. Only after the person confirmed an offer does Porelo ask the
+   adapter for its plain secret, which the adapter reads again from the settings and Porelo writes to the vault at
+   once; a server it cannot offer, such as one with a private key or several headers, is named with the reason.
+4. Porelo turns the answer into a draft of `project.yml`: image lines that fetch each tool by its address and checksum,
    variables such as `JAVA_HOME`, and the hosts a build reaches. The person reads the draft and confirms it; nothing an
    adapter found counts before that.
-4. **Configure** writes the tool's settings for a task, such as the Maven settings that reach the project's
+5. **Configure** writes the tool's settings for a task, such as the Maven settings that reach the project's
    repositories through Porelo's broker.
 
 Once `project.yml` exists, what stands in it is the person's: an adapter only helps a project start, and Porelo never
@@ -42,6 +50,8 @@ Maven repository, and the person's Maven settings. It answers:
 
 - the JDK, Maven, the shfmt that Spotless pins, and the system packages a build needs;
 - the repository hosts the build reaches, with the ids of their credentials, never a value;
+- the credentials of the person's settings for those repositories, offered to store; a settings file in the checkout
+  is never offered from, since only the person's own and the machine's settings are theirs to lend;
 - the memory the build is given;
 - for a task, the Maven settings that reach those repositories through Porelo's broker.
 

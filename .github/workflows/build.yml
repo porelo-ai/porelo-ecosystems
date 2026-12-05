@@ -152,7 +152,7 @@ jobs:
                   answers() {
                       local said expected
                       said="$(env -i "$1/usr/libexec/porelo/ecosystems/$tool" describe)"
-                      expected="{\"adapter\":\"$tool\",\"services\":[{\"name\":\"build-tool\",\"contract\":\"Ecosystem\",\"version\":4,\"functions\":[\"detect\",\"configure\",\"resolve\"],\"credentialKinds\":[\"basic\",\"header\"]}]}"
+                      expected="{\"adapter\":\"$tool\",\"services\":[{\"name\":\"build-tool\",\"contract\":\"Ecosystem\",\"version\":4,\"functions\":[\"detect\",\"configure\",\"resolve\",\"offered-credentials\",\"offered-secret\"],\"credentialKinds\":[\"basic\",\"header\"]}]}"
                       echo "  $2 answers $said"
                       [ "$said" = "$expected" ] \
                           || { echo "::error::$2 answered '$said', not '$expected'"; exit 1; }

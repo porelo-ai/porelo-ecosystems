@@ -13,7 +13,7 @@ import org.fuin.porelo.ecosystem.shared.Place;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What the person's settings say, each value with its line; no password is held.
+ * What the person's settings say, each value with its line; no credential is held.
  *
  * @param localRepository the local repository as written, null when not set
  * @param mirrors the mirrors, in their order
@@ -51,8 +51,8 @@ record UserSettings(
     /** A value of the settings that cannot be taken as it is written. */
     record Unread(String what, String why, Place place) {}
 
-    /** A server, with what it sends; none of its secrets. */
-    record Server(Place place, @Nullable Credential credential) {}
+    /** A server, by its place alone; nothing it sends. */
+    record Server(Place place) {}
 
     /** A settings profile activated by something other than the settings themselves. */
     record SettingsCondition(String profile, String condition, Place place) {}
