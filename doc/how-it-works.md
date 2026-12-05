@@ -14,7 +14,10 @@ contract. Porelo names no build tool itself. The contract is described in
 ## The steps
 
 Porelo asks every adapter it finds when a project file is made: by `porelo project init`, or at a first
-`porelo task start` in a checkout without a `project.yml`.
+`porelo task start` in a checkout without a `project.yml`. First it asks the adapter to describe itself: the Maven
+adapter names one service, `build-tool` on the contract `Ecosystem` at version 4, with the functions `detect`,
+`configure` and `resolve` and the credential kinds `basic` and `header` that Porelo's broker lends its repositories.
+Porelo refuses an adapter whose describe it does not speak, and calls no function the describe leaves out.
 
 1. **Detect** reads the checkout and the person's own settings for the tool, offline, and returns what it found, each
    value with its file and line, and what it could not place. A value it cannot read without running code is unknown,

@@ -1,19 +1,17 @@
 package org.fuin.porelo.ecosystem.maven;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.Properties;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Ecosystem;
+import org.fuin.porelo.ecosystem.api.EcosystemContracts;
 import org.fuin.porelo.ecosystem.api.EcosystemMain;
 import org.fuin.porelo.ecosystem.api.EcosystemProtocol;
 import org.fuin.porelo.ecosystem.api.EcosystemRefused;
@@ -29,6 +27,7 @@ import org.fuin.porelo.ecosystem.shared.Unplaced;
 import org.fuin.porelo.ecosystem.shared.VendorFetch;
 import org.fuin.porelo.ecosystem.shared.VendorHttp;
 import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -42,7 +41,16 @@ public final class MavenEcosystem implements Ecosystem {
     // A vendor reads it as who asks.
     private static final String PACKAGE = "porelo-ecosystem-" + NAME;
 
-    private static final String VERSION_RESOURCE = "version.properties";
+    private static final AdapterDescription DESCRIPTION =
+            AdapterDescription.of(
+                    NAME,
+                    List.of(),
+                    AdapterDescription.Service.of(
+                            EcosystemContracts.BUILD_TOOL,
+                            List.of("basic", "header"),
+                            "detect",
+                            "configure",
+                            "resolve"));
 
     private final Function<String, @Nullable String> environment;
     private final BiFunction<Map<String, String>, LimitFactors, VendorFetch> vendors;
@@ -90,28 +98,12 @@ public final class MavenEcosystem implements Ecosystem {
     }
 
     /**
-     * Returns the version of the package this adapter was built in, which its build writes.
-     *
-     * @throws IllegalStateException When the build wrote none: an adapter that cannot say which
-     *     build it is must not pass for one.
+     * Returns the build-tool service this adapter serves: every function, {@code resolve} among
+     * them, and the credential kinds Porelo's broker lends for its repositories.
      */
     @Override
-    public String version() {
-        Properties written = new Properties();
-        try (InputStream in = MavenEcosystem.class.getResourceAsStream(VERSION_RESOURCE)) {
-            if (in == null) {
-                throw new IllegalStateException(VERSION_RESOURCE + " is not in the adapter");
-            }
-            written.load(in);
-        } catch (IOException e) {
-            throw new IllegalStateException("Cannot read " + VERSION_RESOURCE, e);
-        }
-        String version = written.getProperty("version", "");
-        if (version.isBlank() || version.contains("${")) {
-            throw new IllegalStateException(
-                    VERSION_RESOURCE + " holds no version the build wrote: '" + version + "'");
-        }
-        return version;
+    public AdapterDescription describe() {
+        return DESCRIPTION;
     }
 
     @Override
@@ -158,7 +150,7 @@ public final class MavenEcosystem implements Ecosystem {
     }
 
     @Override
-    public Optional<List<Finding>> resolve(Path directory, Path home, List<Finding> findings) {
+    public List<Finding> resolve(Path directory, Path home, List<Finding> findings) {
         Map<String, String> proxies = new LinkedHashMap<>();
         for (String name : EcosystemProtocol.PROXY_VARIABLES) {
             String value = environment.apply(name);
@@ -177,7 +169,7 @@ public final class MavenEcosystem implements Ecosystem {
                     };
         }
         try {
-            return Optional.of(new ToolResolver(fetch).resolve(findings));
+            return new ToolResolver(fetch).resolve(findings);
         } finally {
             if (fetch instanceof VendorHttp http) {
                 http.close();

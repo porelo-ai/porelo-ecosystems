@@ -1,0 +1,2 @@
+title: The Maven adapter describes itself as Porelo's adapters do, naming its build-tool service on the Ecosystem contract version 4 with the functions detect, configure and resolve and the credential kinds basic and header; it no longer answers the former describe with a protocol version and its package version.
+type: changed

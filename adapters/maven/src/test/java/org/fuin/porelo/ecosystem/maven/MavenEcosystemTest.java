@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.ecosystem.api.Detection;
+import org.fuin.porelo.ecosystem.api.EcosystemContracts;
 import org.fuin.porelo.ecosystem.api.EcosystemRefused;
 import org.fuin.porelo.ecosystem.api.Extension;
 import org.fuin.porelo.ecosystem.api.File;
@@ -56,13 +57,34 @@ class MavenEcosystemTest {
                 .formatted(group, artifact, body);
     }
 
-    /** Harm prevented: a person cannot tell which build of the adapter answered. */
+    /**
+     * Harm prevented: Porelo refuses the adapter, never asks it to resolve, or lends its
+     * repositories a credential kind the broker cannot send.
+     */
     @Test
-    void theVersionIsTheOneThePackageIsBuiltAs() {
-        assertThat(new MavenEcosystem().version())
-                .as("the package version this build makes, never one written by hand")
-                .isNotBlank()
-                .isEqualTo(System.getProperty("test.package.version"));
+    void itDescribesTheBuildToolServiceWithEveryFunctionItServes() {
+        Map<String, Object> described =
+                new MavenEcosystem().describe().checked(EcosystemContracts.KNOWN).asMap();
+
+        assertThat(described)
+                .as("what Porelo reads before it calls the adapter")
+                .isEqualTo(
+                        Map.of(
+                                "adapter",
+                                "maven",
+                                "services",
+                                List.of(
+                                        Map.of(
+                                                "name",
+                                                "build-tool",
+                                                "contract",
+                                                "Ecosystem",
+                                                "version",
+                                                4,
+                                                "functions",
+                                                List.of("detect", "configure", "resolve"),
+                                                "credentialKinds",
+                                                List.of("basic", "header")))));
     }
 
     /** Harm prevented: Porelo offers an adapter for a directory that holds nothing of its tool. */

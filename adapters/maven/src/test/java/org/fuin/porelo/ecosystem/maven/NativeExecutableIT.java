@@ -22,7 +22,6 @@ import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystem;
-import org.fuin.porelo.ecosystem.api.InstalledEcosystems;
 import org.fuin.porelo.ecosystem.api.Repository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -76,25 +75,30 @@ class NativeExecutableIT {
         }
     }
 
-    /** Harm prevented: the installed adapter cannot say which build it is. */
+    /**
+     * Harm prevented: the installed adapter is refused by Porelo, or is never asked to resolve,
+     * while the JVM build describes it rightly.
+     */
     @Test
-    void theExecutableDescribesItselfWithThePackageVersion() throws IOException {
-        Path installed = executable();
+    void theExecutableDescribesTheBuildToolServiceItServes() throws Exception {
+        Process described =
+                new ProcessBuilder(executable().toString(), "describe")
+                        .redirectError(ProcessBuilder.Redirect.DISCARD)
+                        .start();
 
-        List<InstalledEcosystems.Description> described =
-                InstalledEcosystems.all(List.of(installed.getParent()));
+        String said =
+                new String(described.getInputStream().readAllBytes(), StandardCharsets.UTF_8)
+                        .strip();
 
-        assertThat(described)
-                .as("the one adapter installed, accepted")
-                .singleElement()
-                .satisfies(
-                        each -> {
-                            assertThat(each.refusal()).as("why it was refused").isNull();
-                            assertThat(each.version())
-                                    .as("the package version this build makes")
-                                    .isNotBlank()
-                                    .isEqualTo(System.getProperty("test.package.version"));
-                        });
+        assertThat(described.waitFor(30, TimeUnit.SECONDS)).as("ends").isTrue();
+        assertThat(described.exitValue()).as("describe succeeds").isZero();
+        assertThat(said)
+                .as("the describe Porelo reads, as the JVM build answers it")
+                .isEqualTo(
+                        "{\"adapter\":\"maven\",\"services\":[{\"name\":\"build-tool\","
+                                + "\"contract\":\"Ecosystem\",\"version\":4,"
+                                + "\"functions\":[\"detect\",\"configure\",\"resolve\"],"
+                                + "\"credentialKinds\":[\"basic\",\"header\"]}]}");
     }
 
     /** Harm prevented: the factors Porelo hands on stop the installed adapter, or pass unread. */
@@ -164,8 +168,7 @@ class NativeExecutableIT {
                             installed,
                             root,
                             Map.of("HTTPS_PROXY", "http://127.0.0.1:" + proxy.getLocalPort()))) {
-                List<Finding> answered =
-                        adapter.resolve(f.checkout, f.home, detected).orElseThrow();
+                List<Finding> answered = adapter.resolve(f.checkout, f.home, detected);
 
                 assertThat(asked.get(10, TimeUnit.SECONDS))
                         .as("the first vendor, asked through the proxy")

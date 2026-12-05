@@ -7,7 +7,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.VendorHttp;
 import org.fuin.porelo.wire.LimitFactors;
@@ -65,22 +64,20 @@ class MavenEcosystemResolveTest {
         environment.put("GITHUB_TOKEN", "never-passed");
         List<Map<String, String>> handed = new ArrayList<>();
 
-        Optional<List<Finding>> answered =
-                new MavenEcosystem(
-                                environment::get,
-                                (given, limits) -> {
-                                    handed.add(given);
-                                    return uri -> {
-                                        throw new IOException("offline");
-                                    };
-                                },
-                                LimitFactors.DEFAULT)
-                        .resolve(NOWHERE, NOWHERE, ASKED);
+        new MavenEcosystem(
+                        environment::get,
+                        (given, limits) -> {
+                            handed.add(given);
+                            return uri -> {
+                                throw new IOException("offline");
+                            };
+                        },
+                        LimitFactors.DEFAULT)
+                .resolve(NOWHERE, NOWHERE, ASKED);
 
         assertThat(handed)
                 .as("the proxy settings, as they stand in the environment")
                 .containsExactly(proxies);
-        assertThat(answered).as("an answer, never \"cannot say\"").isPresent();
     }
 
     /** Harm prevented: a proxy's password in the draft, or no answer at all. */
@@ -94,8 +91,7 @@ class MavenEcosystemResolveTest {
                                 (proxies, limits) ->
                                         new VendorHttp("porelo-ecosystem-maven", proxies, limits),
                                 LimitFactors.DEFAULT)
-                        .resolve(NOWHERE, NOWHERE, ASKED)
-                        .orElseThrow();
+                        .resolve(NOWHERE, NOWHERE, ASKED);
 
         assertThat(answered)
                 .as("the package stays, so the project still gets a Maven")

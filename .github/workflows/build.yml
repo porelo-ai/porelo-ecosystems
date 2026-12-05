@@ -148,10 +148,11 @@ jobs:
                       [ "$#" = 1 ] && [ -f "$1" ] || { echo "::error::expected one package, matched: $*" >&2; exit 1; }
                       echo "$1"
                   }
+                  # Only the Maven adapter packages yet; an adapter with other functions or kinds brings its own line.
                   answers() {
                       local said expected
                       said="$(env -i "$1/usr/libexec/porelo/ecosystems/$tool" describe)"
-                      expected="{\"protocolVersion\":3,\"ecosystem\":\"$tool\",\"version\":\"$version\"}"
+                      expected="{\"adapter\":\"$tool\",\"services\":[{\"name\":\"build-tool\",\"contract\":\"Ecosystem\",\"version\":4,\"functions\":[\"detect\",\"configure\",\"resolve\"],\"credentialKinds\":[\"basic\",\"header\"]}]}"
                       echo "  $2 answers $said"
                       [ "$said" = "$expected" ] \
                           || { echo "::error::$2 answered '$said', not '$expected'"; exit 1; }
@@ -163,9 +164,6 @@ jobs:
                       tool="${tool%%/*}"
                       deb="$(only "adapters/$tool"/target/*.deb)"
                       rpm="$(only "adapters/$tool"/target/*.rpm)"
-                      # The version the package carries, which check-package-version holds the .rpm to as well.
-                      version="$(basename "$deb" _amd64.deb)"
-                      version="${version#porelo-ecosystem-"$tool"_}"
                       unpacked="$RUNNER_TEMP/unpacked-$tool"
                       mkdir -p "$unpacked/deb" "$unpacked/rpm"
                       dpkg-deb -x "$deb" "$unpacked/deb"

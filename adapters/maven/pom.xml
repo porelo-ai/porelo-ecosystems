@@ -57,16 +57,6 @@
         </dependency>
     </dependencies>
     <build>
-        <resources>
-            <resource>
-                <directory>src/main/resources</directory>
-            </resource>
-            <!-- Only what must carry a build value is filtered, so nothing else loses a ${...} it means literally. -->
-            <resource>
-                <directory>src/main/resources-filtered</directory>
-                <filtering>true</filtering>
-            </resource>
-        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -83,7 +73,6 @@
                         <test.maven.wrapper>${maven.multiModuleProjectDirectory}/mvnw</test.maven.wrapper>
                         <test.maven.repository>${settings.localRepository}</test.maven.repository>
                         <test.maven.help.version>${maven-help-plugin.version}</test.maven.help.version>
-                        <test.package.version>${package.version}</test.package.version>
                         <test.runtime.classpath>${project.build.directory}/classpath.txt</test.runtime.classpath>
                     </systemPropertyVariables>
                 </configuration>
