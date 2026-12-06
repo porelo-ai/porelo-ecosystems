@@ -140,4 +140,42 @@ class ProfilesLeftOffTest extends DetectionCase {
                                         .contains("build-tree.sh")
                                         .doesNotContain("bin/java"));
     }
+
+    /**
+     * Harm prevented: a native build turned on by the checkout gets the newest GraalVM instead of
+     * the one its profile pins.
+     */
+    @Test
+    void aNativeProfileTheCheckoutTurnsOnKeepsTheGraalvmItPins() throws IOException {
+        String graal =
+                "https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.6.5.1/"
+                        + "graalvm-community-jdk-25i6-25.0.5.1_linux-x64_bin.tar.gz";
+        f.pom(
+                        "pom.xml",
+                        project(
+                                "child",
+                                """
+                                  <profiles><profile>
+                                    <id>native</id>
+                                    <properties>
+                                      <g.url>%s</g.url>
+                                      <g.sha256>%s</g.sha256>
+                                    </properties>
+                                    <build><plugins><plugin>
+                                      <groupId>org.graalvm.buildtools</groupId>
+                                      <artifactId>native-maven-plugin</artifactId>
+                                    </plugin></plugins></build>
+                                  </profile></profiles>
+                                """
+                                        .formatted(graal, "c".repeat(64))))
+                .pom(".mvn/maven.config", "-Pnative\n");
+
+        Detection detection = detect();
+
+        assertThat(only("jdk.pin.g").value())
+                .as("the profile's pin, which resolve takes over the newest GraalVM")
+                .isEqualTo(graal + " " + "c".repeat(64));
+        assertThat(only("graalvm.version").line()).as("the native build is answered").isPositive();
+        assertThat(detection.unplaced()).as("nothing is left out").isEmpty();
+    }
 }
