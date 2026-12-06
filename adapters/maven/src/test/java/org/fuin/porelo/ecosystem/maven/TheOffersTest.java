@@ -6,6 +6,8 @@ import static org.fuin.porelo.ecosystem.maven.Fixture.project;
 import static org.fuin.porelo.ecosystem.maven.Fixture.repository;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.fuin.porelo.ecosystem.api.EcosystemRefused;
 import org.fuin.porelo.ecosystem.api.Offer;
 import org.fuin.porelo.ecosystem.api.OfferGone;
@@ -93,6 +95,68 @@ class TheOffersTest extends DetectionCase {
                             assertThat(n.file()).isEqualTo(".m2/settings.xml");
                             assertThat(n.line()).isEqualTo(2);
                             assertThat(n.origin()).isEqualTo(Offer.Origin.YOURS);
+                        });
+    }
+
+    /**
+     * Harm prevented: an offer from the machine's settings reaches the person as their own, or from
+     * another file than the one that holds it.
+     */
+    @Test
+    void anOfferFromTheMachinesSettingsNamesTheMachineAndItsFile() throws IOException {
+        f.pom(
+                        "pom.xml",
+                        project(
+                                "app",
+                                "<repositories><repository><id>shared</id><url>"
+                                        + RELEASES
+                                        + "</url></repository><repository><id>bad</id><url>"
+                                        + GITLAB
+                                        + "</url></repository></repositories>"))
+                .pom(
+                        ".mvn/wrapper/maven-wrapper.properties",
+                        "distributionUrl = https\\://x.example.org/apache-maven-3.9.15-bin.zip\n");
+        Path conf =
+                f.home.resolve(
+                        ".m2/wrapper/dists/apache-maven-3.9.15-bin/abc/apache-maven-3.9.15/conf");
+        Files.createDirectories(conf);
+        Files.writeString(
+                conf.resolve("settings.xml"),
+                """
+                <settings><servers>
+                  <server><id>shared</id><username>machine</username><password>s3cr3t-g</password></server>
+                  <server><id>bad</id><password>s3cr3t-b</password></server>
+                </servers></settings>
+                """);
+        // Porelo's contract allows a relative file for a machine's offer; under the home, the
+        // adapter names it relative to the home.
+        String file =
+                ".m2/wrapper/dists/apache-maven-3.9.15-bin/abc/apache-maven-3.9.15/conf/settings.xml";
+
+        Offers offers = new MavenEcosystem().offeredCredentials(f.checkout, f.home);
+
+        assertThat(offers.offers())
+                .as("the machine as its origin, with the file that holds it")
+                .containsExactly(
+                        new Offer(
+                                "shared",
+                                RELEASES,
+                                Offer.Named.CHECKOUT,
+                                Offer.Kind.BASIC,
+                                "machine",
+                                "",
+                                file,
+                                2,
+                                Offer.Origin.MACHINE,
+                                false));
+        assertThat(offers.notOffered())
+                .singleElement()
+                .satisfies(
+                        n -> {
+                            assertThat(n.id()).isEqualTo("bad");
+                            assertThat(n.file()).isEqualTo(file);
+                            assertThat(n.line()).isEqualTo(3);
+                            assertThat(n.origin()).isEqualTo(Offer.Origin.MACHINE);
                         });
     }
 
