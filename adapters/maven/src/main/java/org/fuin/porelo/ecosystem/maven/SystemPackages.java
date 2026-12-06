@@ -46,6 +46,23 @@ final class SystemPackages {
                     "org.codehaus.mojo:rpm-maven-plugin",
                     List.of("rpm"));
 
+    // The package of Porelo's default image, Ubuntu 24.04, that installs a program run by
+    // exec-maven-plugin, as Ubuntu's package contents for noble list its holder (python3 brings
+    // python3-minimal, which holds it); a program not here is named, never guessed.
+    private static final Map<String, String> HOLDS =
+            Map.ofEntries(
+                    Map.entry("protoc", "protobuf-compiler"),
+                    Map.entry("git", "git"),
+                    Map.entry("gpg", "gpg"),
+                    Map.entry("make", "make"),
+                    Map.entry("rpmbuild", "rpm"),
+                    Map.entry("python3", "python3"),
+                    Map.entry("node", "nodejs"),
+                    Map.entry("npm", "npm"),
+                    Map.entry("curl", "curl"),
+                    Map.entry("unzip", "unzip"),
+                    Map.entry("zip", "zip"));
+
     private final Path checkout;
     private final MachineCondition machineCondition;
     private final LeftOut leftOut;
@@ -157,14 +174,24 @@ final class SystemPackages {
                 || written.equals("mvn")) {
             return;
         }
-        String name = programName(written);
+        String program = programName(written);
+        String name = HOLDS.get(program);
+        if (name == null) {
+            leftOut.add(
+                    place,
+                    "exec-maven-plugin runs "
+                            + program
+                            + ", which no package known here holds; the image must provide it, or"
+                            + " project.yml names its package");
+            return;
+        }
         packages.putIfAbsent(
                 name,
                 Answers.tool(
                         "package." + name,
                         name,
                         place,
-                        "exec-maven-plugin runs it; the package holding it may be named otherwise"));
+                        "exec-maven-plugin runs " + program + ", which this package installs"));
     }
 
     // ${project.basedir} is filled in as the pom's own directory, inside the checkout.

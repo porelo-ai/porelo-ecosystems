@@ -1,10 +1,12 @@
 package org.fuin.porelo.ecosystem.maven;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.fuin.porelo.ecosystem.maven.Fixture.project;
 
 import java.io.IOException;
 import java.util.List;
+import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.junit.jupiter.api.Test;
 
@@ -79,9 +81,10 @@ class SystemPackagesTest extends DetectionCase {
 
         assertThat(packages)
                 .extracting(Finding::key)
-                .as("neither its own script nor the JDK's java needs a package")
+                .as(
+                        "protoc under the package that holds it; neither its own script nor the JDK's java needs a package")
                 .containsExactlyInAnyOrder(
-                        "package.protoc",
+                        "package.protobuf-compiler",
                         "package.${tool.path}",
                         "package.default-jdk-headless",
                         "package.maven");
@@ -115,5 +118,44 @@ class SystemPackagesTest extends DetectionCase {
         assertThat(detect().findings())
                 .as("no distribution packages the checkout's own script")
                 .noneMatch(x -> x.key().equals("package.gen.sh"));
+    }
+
+    /**
+     * Harm prevented: the image tries to install a package named after a program, which no
+     * distribution holds, and the task never builds.
+     */
+    @Test
+    void aProgramNoPackageIsKnownToHoldIsNamedUnplacedAtItsLine() throws IOException {
+        f.pom(
+                "pom.xml",
+                project(
+                        "child",
+                        plugin(
+                                "org.codehaus.mojo",
+                                "exec-maven-plugin",
+                                """
+                                <executions>
+                                  <execution><id>a</id><configuration><executable>flutter</executable></configuration></execution>
+                                  <execution><id>b</id><configuration><executable>/opt/dart/bin/dart</executable></configuration></execution>
+                                  <execution><id>g</id><configuration><executable>git</executable></configuration></execution>
+                                </executions>
+                                """)));
+
+        Detection detection = detect();
+
+        assertThat(detection.findings())
+                .as("no package is guessed from a program's name")
+                .noneMatch(
+                        x -> x.key().equals("package.flutter") || x.key().equals("package.dart"));
+        assertThat(detection.findings())
+                .as("a program known by its bare name stays its package")
+                .anyMatch(x -> x.key().equals("package.git"));
+        assertThat(detection.unplaced())
+                .as("each program named at its executable's line, in the order read")
+                .filteredOn(u -> u.note().startsWith("exec-maven-plugin runs "))
+                .extracting(u -> u.note().split(",")[0], u -> u.file(), u -> u.line() > 0)
+                .containsExactly(
+                        tuple("exec-maven-plugin runs flutter", "pom.xml", true),
+                        tuple("exec-maven-plugin runs dart", "pom.xml", true));
     }
 }
