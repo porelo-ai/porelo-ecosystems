@@ -33,7 +33,7 @@ Porelo refuses an adapter whose describe it does not speak, and calls no functio
    address stand; never a secret. A secret Maven decrypts with its master password or fills in from the build's
    environment is marked as one the person types. Only after the person confirmed an offer does Porelo ask the
    adapter for its plain secret, which the adapter reads again from the settings and Porelo writes to the vault at
-   once; a server it cannot offer, such as one with a private key or several headers, is named with the reason.
+   once; a server it cannot offer, such as one with only a private key or several headers, is named with the reason.
 4. Porelo turns the answer into a draft of `project.yml`: image lines that fetch each tool by its address and checksum,
    variables such as `JAVA_HOME`, and the hosts a build reaches. The person reads the draft and confirms it; nothing an
    adapter found counts before that.

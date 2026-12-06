@@ -33,7 +33,7 @@ A person who builds with private repositories holds their credentials in Maven's
 - **Detect reads no credential at all,** not even its form: only `offered-credentials` and `offered-secret` read a server's values, in a reader of their own.
 - **An encrypted password is never decrypted,** and a value Maven fills in from the environment is not read: such an offer is one the person types, since the adapter runs without the person's environment and Maven's master password is the person's.
 - **A settings file in the checkout is never offered from,** since only the person's own and the machine's settings are theirs to lend; an address a checkout's pom names is offered with that said, and Porelo decides.
-- **What cannot become one of Porelo's records is named with the reason** (a private key, several headers, a password beside a header, a header name Porelo does not send, a username Maven fills in, an address that is not https), never left out silently.
+- **What cannot become one of Porelo's records is named with the reason** (a private key alone, several headers, a password beside a header, a header name Porelo does not send, a username Maven fills in, an address that is not https), never left out silently. A private key beside a password or a header does not refuse a server: Maven's https transport sends the password or the header and never the key, so that is what is offered.
 
 ## An adapter is judged by real builds
 

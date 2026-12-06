@@ -91,6 +91,66 @@ class CredentialOffersTest {
             assertThat(offers().notOffered()).isEmpty();
         }
 
+        /**
+         * Harm prevented: a build that reaches its repository with a password is told to store it
+         * by hand, since a key beside the password made it look like a key's credential.
+         */
+        @Test
+        void aKeyBesideAPasswordIsOfferedAsThePasswordMavenSendsOverHttps() throws IOException {
+            f.pom("pom.xml", project("app", repository("corp", RELEASES)))
+                    .settings(
+                            servers(
+                                    server(
+                                            "corp",
+                                            "<username>builder</username>"
+                                                    + "<password>s3cr3t-plain</password>"
+                                                    + "<privateKey>/keys/k</privateKey>"
+                                                    + "<passphrase>s3cr3t-pass</passphrase>")));
+
+            assertThat(offers().offers())
+                    .as("Maven's https transport sends the login and password, never the key")
+                    .containsExactly(
+                            new Offer(
+                                    "corp",
+                                    RELEASES,
+                                    Kind.BASIC,
+                                    "builder",
+                                    "",
+                                    false,
+                                    yours(1),
+                                    Origin.CHECKOUT));
+            assertThat(offers().notOffered()).isEmpty();
+            assertThat(offers().toString())
+                    .as("neither the passphrase nor the key's path")
+                    .doesNotContain("s3cr3t-pass")
+                    .doesNotContain("/keys/k");
+        }
+
+        @Test
+        void aKeyBesideAHeaderIsOfferedAsTheHeader() throws IOException {
+            f.pom("pom.xml", project("app", repository("gl", GITLAB)))
+                    .settings(
+                            servers(
+                                    server(
+                                            "gl",
+                                            header("Private-Token", "s3cr3t-token")
+                                                    + "<privateKey>/keys/k</privateKey>")));
+
+            assertThat(offers().offers())
+                    .as("Maven's https transport sends the header, never the key")
+                    .containsExactly(
+                            new Offer(
+                                    "gl",
+                                    GITLAB,
+                                    Kind.HEADER,
+                                    "",
+                                    "Private-Token",
+                                    false,
+                                    yours(1),
+                                    Origin.CHECKOUT));
+            assertThat(offers().notOffered()).isEmpty();
+        }
+
         @Test
         void aHeaderIsOfferedByItsName() throws IOException {
             f.pom("pom.xml", project("app", repository("gl", GITLAB)))
@@ -366,6 +426,31 @@ class CredentialOffersTest {
         }
 
         @Test
+        void aKeyBesideAPasswordAndAHeaderIsNamedForSendingBoth() throws IOException {
+            assertThat(
+                            refused(
+                                    "<username>u</username><password>s3cr3t-p</password>"
+                                            + header("X-Token", "s3cr3t-h")
+                                            + "<privateKey>/keys/k</privateKey>"))
+                    .singleElement()
+                    .satisfies(
+                            n -> assertThat(n.reason()).contains("both a password and a header"));
+        }
+
+        @Test
+        void aKeyBesideSeveralHeadersIsNamedForTheHeaders() throws IOException {
+            assertThat(
+                            refused(
+                                    "<configuration><httpHeaders>"
+                                            + "<property><name>A</name><value>s3cr3t-a</value></property>"
+                                            + "<property><name>B</name><value>s3cr3t-b</value></property>"
+                                            + "</httpHeaders></configuration>"
+                                            + "<privateKey>/keys/k</privateKey>"))
+                    .singleElement()
+                    .satisfies(n -> assertThat(n.reason()).contains("several headers"));
+        }
+
+        @Test
         void severalHeadersAreNamed() throws IOException {
             assertThat(
                             refused(
@@ -414,6 +499,21 @@ class CredentialOffersTest {
             assertThat(refused("<username>${env.USER}</username><password>s3cr3t-plain</password>"))
                     .singleElement()
                     .satisfies(n -> assertThat(n.reason()).contains("expression"));
+        }
+
+        @Test
+        void aKeyBesideAPasswordOverAnAddressThatIsNotHttpsIsNamed() throws IOException {
+            f.pom("pom.xml", project("app", repository("corp", "http://nexus.corp.example/m/")))
+                    .settings(
+                            servers(
+                                    server(
+                                            "corp",
+                                            "<username>u</username><password>p</password>"
+                                                    + "<privateKey>/k</privateKey>")));
+
+            assertThat(offers().notOffered())
+                    .singleElement()
+                    .satisfies(n -> assertThat(n.reason()).contains("not https"));
         }
 
         @Test
@@ -493,6 +593,34 @@ class CredentialOffersTest {
                                                     + "<password>s3cr3t &amp; plain</password>")));
 
             assertThat(secret("corp")).as("never user:password").isEqualTo("s3cr3t & plain");
+        }
+
+        @Test
+        void aKeyBesideAPasswordAnswersThePasswordNeverThePassphrase() throws Exception {
+            f.pom("pom.xml", project("app", repository("corp", RELEASES)))
+                    .settings(
+                            servers(
+                                    server(
+                                            "corp",
+                                            "<username>builder</username>"
+                                                    + "<password>s3cr3t-plain</password>"
+                                                    + "<privateKey>/keys/k</privateKey>"
+                                                    + "<passphrase>s3cr3t-pass</passphrase>")));
+
+            assertThat(secret("corp")).isEqualTo("s3cr3t-plain");
+        }
+
+        @Test
+        void aKeyBesideAHeaderAnswersTheHeadersValue() throws Exception {
+            f.pom("pom.xml", project("app", repository("gl", GITLAB)))
+                    .settings(
+                            servers(
+                                    server(
+                                            "gl",
+                                            header("Private-Token", "s3cr3t-token")
+                                                    + "<privateKey>/keys/k</privateKey>")));
+
+            assertThat(secret("gl")).isEqualTo("s3cr3t-token");
         }
 
         @Test

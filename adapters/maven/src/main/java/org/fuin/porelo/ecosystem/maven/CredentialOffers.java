@@ -234,9 +234,12 @@ final class CredentialOffers {
     private static @Nullable String refusal(ServerSecrets.Server server, String address) {
         String password = server.password();
         List<ServerSecrets.Header> headers = server.headers();
-        if (server.privateKey()) {
-            return "it holds a private key, which Porelo does not lend; a password or a token the"
-                    + " repository manager accepts serves instead";
+        // Maven's https transport sends a server's password or header and never its key, so only
+        // a key alone is refused; the passphrase is never read for an offer.
+        if (server.privateKey() && password == null && headers.isEmpty()) {
+            return "it holds only a private key, which Maven sends to no https repository and"
+                    + " Porelo does not lend; a password or a token the repository manager accepts"
+                    + " serves instead";
         }
         if (headers.isEmpty() && password == null) {
             return null;

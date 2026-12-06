@@ -51,6 +51,9 @@ class RulesTest extends DetectionCase {
                         + "<value>s3cr3t-header</value></property></httpHeaders>"
                         + "</configuration>",
                 "<privateKey>/keys/s3cr3t-key</privateKey><passphrase>s3cr3t-pass</passphrase>",
+                "<username>s3cr3t-user</username><password>s3cr3t-plain</password>"
+                        + "<privateKey>/keys/s3cr3t-key</privateKey>"
+                        + "<passphrase>s3cr3t-pass</passphrase>",
                 "<username>u</username><password>s3cr3t-plain</password>"
                         + "<configuration><httpHeaders><property><name>X-Custom</name>"
                         + "<value>s3cr3t-header</value></property></httpHeaders>"
