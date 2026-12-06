@@ -6,19 +6,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.Properties;
 import java.util.Set;
 import java.util.function.BiConsumer;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import org.apache.maven.model.BuildBase;
 import org.apache.maven.model.Extension;
 import org.apache.maven.model.InputLocation;
@@ -26,23 +20,9 @@ import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginManagement;
 import org.apache.maven.model.Profile;
-import org.apache.maven.model.Repository;
-import org.apache.maven.model.RepositoryPolicy;
-import org.apache.maven.model.building.DefaultModelBuilder;
-import org.apache.maven.model.building.DefaultModelBuilderFactory;
-import org.apache.maven.model.building.DefaultModelBuildingRequest;
-import org.apache.maven.model.building.FileModelSource;
 import org.apache.maven.model.building.ModelBuildingException;
-import org.apache.maven.model.building.ModelBuildingRequest;
 import org.apache.maven.model.building.ModelBuildingResult;
 import org.apache.maven.model.building.ModelProblem;
-import org.apache.maven.model.building.ModelProcessor;
-import org.apache.maven.model.interpolation.ModelInterpolator;
-import org.apache.maven.model.interpolation.StringVisitorModelInterpolator;
-import org.apache.maven.model.profile.activation.FileProfileActivator;
-import org.apache.maven.model.profile.activation.ProfileActivator;
-import org.apache.maven.model.profile.activation.PropertyProfileActivator;
-import org.apache.maven.model.root.RootLocator;
 import org.fuin.porelo.ecosystem.shared.Origin;
 import org.fuin.porelo.ecosystem.shared.OwnFile;
 import org.fuin.porelo.ecosystem.shared.Place;
@@ -54,9 +34,7 @@ import org.jspecify.annotations.Nullable;
  * Answers which repository hosts a checkout's build must reach, reading files and running nothing.
  */
 public final class RepositoryHosts {
-    private static final String ENV_PREFIX = "env.";
     private static final String EXTENSIONS = ".mvn/extensions.xml";
-    private static final Pattern EXPRESSION = Pattern.compile("\\$\\{([^}]+)}");
     private static final String EXTENSION_LOADED =
             "this loads a Maven extension, whose code can change the model; it is not loaded, so"
                     + " what it changes is not in this answer"
@@ -66,15 +44,13 @@ public final class RepositoryHosts {
     private final UserSettings settings;
     private final BiConsumer<Model, Places> reader;
     private final Path settingsFile;
-    private final Mirrors mirrors;
-    private final List<Path> localRoots;
     private final Set<RepositoryHost> hosts = new LinkedHashSet<>();
     private final Set<UnknownValue> unknowns = new LinkedHashSet<>();
     // The first pom or parent that went unread: what it would say is not known.
     private @Nullable UnknownValue firstUnread;
     private final Set<Unplaced> unplaced = new LinkedHashSet<>();
-    private final PomGuard guard;
-    private final DefaultModelBuilder builder;
+    private final ModelLoader loader;
+    private final HostCollector collector;
     private final MavenOptions options;
     private final MachineCondition machineCondition;
 
@@ -89,13 +65,12 @@ public final class RepositoryHosts {
         this.reader = reader;
         this.settings = settings;
         this.settingsFile = settingsFile;
-        this.mirrors = new Mirrors(settings.mirrors());
-        this.localRoots = roots;
         this.options = options;
         this.machineCondition = new MachineCondition(places.checkout());
-        var factory = new GuardedFactory(places, machineCondition);
-        this.builder = factory.newInstance();
-        this.guard = factory.guard();
+        this.collector = new HostCollector(places, settings, options, hosts, unknowns, unplaced);
+        this.loader =
+                new ModelLoader(
+                        places, settings, options, roots, machineCondition, this::parentUnread);
     }
 
     /**
@@ -125,7 +100,7 @@ public final class RepositoryHosts {
         UserSettings settings = SettingsReader.read(files.settings(), options, places).over(global);
         String localRepository = options.property("maven.repo.local");
         List<Path> roots =
-                localRoots(
+                ModelLoader.localRoots(
                         localRepository != null ? localRepository : settings.localRepository(),
                         files.home());
         return new RepositoryHosts(places, files.settings(), settings, roots, options, reader)
@@ -156,7 +131,7 @@ public final class RepositoryHosts {
                                     + " Maven stops on that",
                             options.globalSettingsPlace()));
         }
-        settings.proxies().forEach(this::answerProxy);
+        settings.proxies().forEach(collector::answerProxy);
         if (WrapperProperties.unreadable(checkout)) {
             unplaced.add(
                     new Unplaced(
@@ -183,7 +158,7 @@ public final class RepositoryHosts {
                                                 unreadValue.why(),
                                                 unreadValue.place())));
         Set<String> decided = new HashSet<>();
-        decidedProfiles().forEach(profile -> decided.add(profile.getId()));
+        loader.decidedProfiles().forEach(profile -> decided.add(profile.getId()));
         settings.unknowns().stream()
                 .filter(condition -> !decided.contains(condition.profile()))
                 .forEach(
@@ -218,7 +193,7 @@ public final class RepositoryHosts {
                     .forEach(
                             plugin -> {
                                 answerPlugin(plugin, managed);
-                                answerWhatItReaches(plugin, managed);
+                                collector.answerWhatItReaches(plugin, managed);
                             });
         }
         result.getModelIds().stream()
@@ -230,26 +205,6 @@ public final class RepositoryHosts {
                 .filter(Objects::nonNull)
                 .map(BuildBase::getPlugins)
                 .forEach(plugins -> plugins.forEach(plugin -> answerPlugin(plugin, null)));
-    }
-
-    private void answerWhatItReaches(Plugin plugin, @Nullable PluginManagement managed) {
-        for (PluginHosts.Reached reached : PluginHosts.of(plugin, managed)) {
-            Place place = places.of(reached.location());
-            String id = plugin.getArtifactId();
-            if (!holdsExpression(reached.url(), place, id)) {
-                hostUrl(reached.url(), id, place)
-                        .ifPresent(
-                                host ->
-                                        hosts.add(
-                                                new RepositoryHost(
-                                                        id,
-                                                        host.host(),
-                                                        host.url(),
-                                                        RepositoryHost.Kind.PLUGIN_REACHES,
-                                                        place,
-                                                        new ServerReference(id, false, place))));
-            }
-        }
     }
 
     private void nameExtension(Extension extension) {
@@ -284,7 +239,7 @@ public final class RepositoryHosts {
             return List.of();
         }
         try {
-            ModelBuildingResult result = builder.build(request(pom));
+            ModelBuildingResult result = loader.build(pom);
             takeRefusals();
             answerModel(result, pom);
             reader.accept(result.getEffectiveModel(), places);
@@ -310,53 +265,6 @@ public final class RepositoryHosts {
         return List.of();
     }
 
-    // A settings profile whose conditions only the checkout decides: Maven's selector decides it.
-    private List<Profile> decidedProfiles() {
-        // -P names a settings profile too, and turns it on whatever its conditions say.
-        return settings.idleProfiles().stream()
-                .filter(
-                        profile ->
-                                options.activeProfiles().contains(profile.getId())
-                                        || profile.getActivation() != null
-                                                && machineCondition.of(profile.getActivation())
-                                                        == null)
-                .toList();
-    }
-
-    private ModelBuildingRequest request(Path pom) {
-        var request = new DefaultModelBuildingRequest();
-        // Below this level the builder takes no property given to Maven.
-        request.setValidationLevel(ModelBuildingRequest.VALIDATION_LEVEL_MAVEN_2_0);
-        request.setProcessPlugins(false);
-        // The first phase ends before imports, which bring no repository and no property.
-        request.setTwoPhaseBuilding(true);
-        request.setLocationTracking(true);
-        // Only what the checkout gives the build: the rest of the machine is for where it runs.
-        Properties system = new Properties();
-        system.putAll(options.system());
-        // Maven's launcher sets it to the directory holding .mvn, which is the checkout's root.
-        system.setProperty("maven.multiModuleProjectDirectory", places.checkout().toString());
-        request.setSystemProperties(system);
-        request.setUserProperties(options.user());
-        request.setPomFile(pom.toFile());
-        request.setModelSource(new FileModelSource(pom.toFile()));
-        // The builder fills these in where they stand, and the next pom must see them as written.
-        // In the files' order: of two profiles with a repository of one id, the later one's counts.
-        List<String> order = settings.profileOrder();
-        request.setProfiles(
-                Stream.concat(settings.activeProfiles().stream(), decidedProfiles().stream())
-                        .sorted(Comparator.comparingInt(profile -> order.indexOf(profile.getId())))
-                        .map(Profile::clone)
-                        .toList());
-        List<String> active = new ArrayList<>(settings.activeProfileIds());
-        active.addAll(options.activeProfiles());
-        request.setActiveProfileIds(active);
-        request.setInactiveProfileIds(options.inactiveProfiles());
-        request.setModelResolver(
-                new LocalRepositoryResolver(localRoots, places, this::parentUnread));
-        return request;
-    }
-
     private void unread(UnknownValue what) {
         if (firstUnread == null) {
             firstUnread = what;
@@ -370,7 +278,7 @@ public final class RepositoryHosts {
 
     private void answerFailure(ModelBuildingException failure, Path pom) {
         Place place = places.of(pom, 0);
-        List<UnknownValue> refusals = guard.takeRefusals();
+        List<UnknownValue> refusals = loader.takeRefusals();
         if (!refusals.isEmpty()) {
             // The pom the guard refused, often a parent, is the one that went unread.
             refusals.forEach(this::unread);
@@ -394,7 +302,7 @@ public final class RepositoryHosts {
     }
 
     private void takeRefusals() {
-        unknowns.addAll(guard.takeRefusals());
+        unknowns.addAll(loader.takeRefusals());
     }
 
     private void answerModel(ModelBuildingResult result, Path pom) {
@@ -402,9 +310,12 @@ public final class RepositoryHosts {
         answerProblems(result, pom);
         answerExtensions(model, result);
         model.getRepositories()
-                .forEach(r -> answerRepository(r, RepositoryHost.Kind.REPOSITORY, model));
+                .forEach(r -> collector.answerRepository(r, RepositoryHost.Kind.REPOSITORY, model));
         model.getPluginRepositories()
-                .forEach(r -> answerRepository(r, RepositoryHost.Kind.PLUGIN_REPOSITORY, model));
+                .forEach(
+                        r ->
+                                collector.answerRepository(
+                                        r, RepositoryHost.Kind.PLUGIN_REPOSITORY, model));
         result.getModelIds().forEach(id -> answerConditionalProfiles(result, id));
     }
 
@@ -422,186 +333,6 @@ public final class RepositoryHosts {
                                         Math.max(problem.getLineNumber(), 0))));
             }
         }
-    }
-
-    private void answerRepository(Repository repository, RepositoryHost.Kind kind, Model model) {
-        // Maven asks such a repository for nothing.
-        if (isOff(repository.getReleases()) && isOff(repository.getSnapshots())) {
-            return;
-        }
-        InputLocation at = repository.getLocation("url");
-        Place written = places.of(at != null ? at : repository.getLocation(""));
-        // Only the super POM has no file, and its Central takes its URL from this property.
-        Place place = written.file().isEmpty() ? movedCentral(model).orElse(written) : written;
-        String url = repository.getUrl() == null ? "" : repository.getUrl();
-        String id = repository.getId();
-        if (id == null) {
-            unknowns.add(
-                    new UnknownValue(
-                            "a repository",
-                            "its id could not be filled in, so no mirror can be selected for it",
-                            place));
-            return;
-        }
-        // Maven selects a mirror before it looks at the URL it replaces.
-        Optional<UserSettings.Mirror> mirror = mirrors.of(id, url, repository.getLayout());
-        if (mirror.isPresent()) {
-            answerMirror(mirror.get());
-            answerWhatTheMirrorAsks(mirror.get(), id, url, place);
-            return;
-        }
-        if (holdsExpression(url, place, id)) {
-            return;
-        }
-        hostUrl(url, id, place)
-                .ifPresent(
-                        host ->
-                                hosts.add(
-                                        new RepositoryHost(
-                                                id,
-                                                host.host(),
-                                                host.url(),
-                                                kind,
-                                                place,
-                                                server(id, place))));
-    }
-
-    // Maven's order: what Maven is given, then the model with the settings' profiles, then the JVM.
-    private Optional<Place> movedCentral(Model model) {
-        String name = ModelInterpolator.MAVEN_REPO_CENTRAL_KEY;
-        Optional<Place> given = options.userPlace(name);
-        if (given.isPresent()) {
-            return given;
-        }
-        if (model.getProperties().containsKey(name)) {
-            InputLocation properties = model.getLocation("properties");
-            InputLocation property = properties == null ? null : properties.getLocation(name);
-            return property == null ? Optional.empty() : Optional.of(places.of(property));
-        }
-        return options.systemPlace(name);
-    }
-
-    private static boolean isOff(@Nullable RepositoryPolicy policy) {
-        return policy != null && "false".equalsIgnoreCase(policy.getEnabled());
-    }
-
-    // A pattern other than everything can turn the build away, by what could not be filled in.
-    private void answerWhatTheMirrorAsks(
-            UserSettings.Mirror mirror, String id, String url, Place place) {
-        if (mirror.mirrorOf().equals("*")) {
-            return;
-        }
-        String asked = id + (mirror.mirrorOf().contains("external:") ? url : "");
-        Matcher matcher = EXPRESSION.matcher(asked);
-        while (matcher.find()) {
-            unknowns.add(
-                    new UnknownValue(
-                            "${" + matcher.group(1) + "}",
-                            "whether a repository goes to mirror "
-                                    + mirror.id()
-                                    + " depends on this, which nothing read here fills in",
-                            place));
-        }
-    }
-
-    private void answerMirror(UserSettings.Mirror mirror) {
-        Place place = mirror.place();
-        String id = mirror.id();
-        if (mirror.blocked()) {
-            unknowns.add(
-                    new UnknownValue(
-                            "mirror " + id,
-                            "the settings mark it as blocked, so Maven blocks a build that would"
-                                    + " go through it, and no host is reached",
-                            place));
-            return;
-        }
-        if (holdsExpression(mirror.url(), place, id)) {
-            return;
-        }
-        hostUrl(mirror.url(), id, place)
-                .ifPresent(
-                        host ->
-                                hosts.add(
-                                        new RepositoryHost(
-                                                id,
-                                                host.host(),
-                                                host.url(),
-                                                RepositoryHost.Kind.MIRROR,
-                                                place,
-                                                server(id, place),
-                                                mirror.mirrorOf(),
-                                                mirror.layouts(),
-                                                settings.mirrors().indexOf(mirror))));
-    }
-
-    private void answerProxy(UserSettings.Proxy proxy) {
-        String url = proxy.protocol() + "://" + proxy.host() + ":" + proxy.port();
-        if (holdsExpression(url, proxy.place(), proxy.id())) {
-            return;
-        }
-        hostUrl(url, proxy.id(), proxy.place())
-                .ifPresent(
-                        host ->
-                                hosts.add(
-                                        new RepositoryHost(
-                                                proxy.id(),
-                                                host.host(),
-                                                host.url(),
-                                                RepositoryHost.Kind.PROXY,
-                                                proxy.place(),
-                                                new ServerReference(
-                                                        proxy.id(),
-                                                        proxy.authenticated(),
-                                                        proxy.place()))));
-    }
-
-    private boolean holdsExpression(String url, Place place, String id) {
-        Matcher matcher = EXPRESSION.matcher(url);
-        boolean found = false;
-        while (matcher.find()) {
-            found = true;
-            String name = matcher.group(1);
-            unknowns.add(
-                    new UnknownValue(
-                            "${" + name + "}",
-                            name.startsWith(ENV_PREFIX)
-                                    ? "the URL of repository "
-                                            + id
-                                            + " needs an environment variable, and none is read"
-                                    : "the URL of repository "
-                                            + id
-                                            + " needs this property, and nothing read defines it",
-                            place));
-        }
-        return found;
-    }
-
-    private Optional<HostUrl> hostUrl(String url, String id, Place place) {
-        Optional<HostUrl> parsed = HostUrl.parse(url);
-        if (parsed.isPresent()) {
-            return parsed;
-        }
-        if (HostUrl.isLocalFile(url)) {
-            unplaced.add(
-                    new Unplaced(
-                            "repository "
-                                    + id
-                                    + " is a local file URL and needs no host; its path must exist in the task",
-                            place));
-        } else {
-            unknowns.add(
-                    new UnknownValue(
-                            "repository " + id, "its URL names no host that can be read", place));
-        }
-        return Optional.empty();
-    }
-
-    private ServerReference server(String id, Place repositoryPlace) {
-        UserSettings.Server server = settings.servers().get(id);
-        return server == null
-                ? new ServerReference(id, false, repositoryPlace)
-                : new ServerReference(id, true, server.place());
     }
 
     private void answerConditionalProfiles(ModelBuildingResult result, String modelId) {
@@ -657,88 +388,5 @@ public final class RepositoryHosts {
     private Place placeOfModule(@Nullable InputLocation lines, int index, Path pom) {
         InputLocation line = lines == null ? null : lines.getLocation(index);
         return line == null ? places.of(pom, 0) : places.of(line);
-    }
-
-    // Maven's own default, and the parts its split local repository uses.
-    private static List<Path> localRoots(@Nullable String written, Path home) throws IOException {
-        Path chosen =
-                written == null ? null : Path.of(written.replace("${user.home}", home.toString()));
-        // Empty is Maven's default too; a relative path would widen what is read to wherever this
-        // process happens to run.
-        Path base =
-                chosen == null || !chosen.isAbsolute()
-                        ? home.resolve(".m2").resolve("repository")
-                        : chosen;
-        List<Path> roots =
-                new ArrayList<>(List.of(base, base.resolve("cached"), base.resolve("installed")));
-        Path installed = base.resolve("installed");
-        if (Files.isDirectory(installed)) {
-            try (Stream<Path> parts = Files.list(installed)) {
-                parts.filter(Files::isDirectory).sorted().forEach(roots::add);
-            }
-        }
-        return roots;
-    }
-
-    /**
-     * The checkout itself: Maven's own looks for a directory above it, and fails on finding none.
-     */
-    private record CheckoutRoot(Path checkout) implements RootLocator {
-        @Override
-        public Path findRoot(Path basedir) {
-            return checkout;
-        }
-
-        @Override
-        public Path findMandatoryRoot(Path basedir) {
-            return checkout;
-        }
-    }
-
-    /** The builder with its one pom reader guarded, and asking the machine for no activation. */
-    private static final class GuardedFactory extends DefaultModelBuilderFactory {
-        private final Places places;
-        private final MachineCondition machineCondition;
-        private @Nullable PomGuard guard;
-
-        GuardedFactory(Places places, MachineCondition machineCondition) {
-            this.places = places;
-            this.machineCondition = machineCondition;
-        }
-
-        PomGuard guard() {
-            return java.util.Objects.requireNonNull(guard);
-        }
-
-        @Override
-        protected ModelProcessor newModelProcessor() {
-            PomGuard created = new PomGuard(super.newModelProcessor(), places);
-            // The builder asks first; the second is the super pom's, and reads nothing else.
-            if (guard == null) {
-                guard = created;
-            }
-            return created;
-        }
-
-        @Override
-        protected ModelInterpolator newModelInterpolator() {
-            return new StringVisitorModelInterpolator()
-                    .setPathTranslator(newPathTranslator())
-                    .setUrlNormalizer(newUrlNormalizer())
-                    .setVersionPropertiesProcessor(newModelVersionPropertiesProcessor())
-                    .setRootLocator(new CheckoutRoot(places.checkout()));
-        }
-
-        @Override
-        protected ProfileActivator[] newProfileActivators() {
-            List<ProfileActivator> activators = new ArrayList<>(List.of(machineCondition));
-            for (ProfileActivator activator : super.newProfileActivators()) {
-                if (activator instanceof PropertyProfileActivator
-                        || activator instanceof FileProfileActivator) {
-                    activators.add(activator);
-                }
-            }
-            return activators.toArray(new ProfileActivator[0]);
-        }
     }
 }

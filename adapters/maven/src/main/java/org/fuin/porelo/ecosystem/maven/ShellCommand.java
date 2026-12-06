@@ -56,9 +56,6 @@ final class ShellCommand {
     private static final Set<List<String>> SUCCEEDS = Set.of(List.of("true"), List.of(":"));
     private static final Pattern ASSIGNMENT =
             Pattern.compile("[A-Za-z_][A-Za-z0-9_]*=.*", Pattern.DOTALL);
-    private static final Pattern WINDOWS_EXECUTABLE = Pattern.compile("\\.(cmd|bat|exe)$");
-    // What a substitution's output stands in for: unknown, and no file name.
-    private static final char UNKNOWN = '\0';
     private static final int MAX_DEPTH = 4;
 
     /** How a step's shell reads its script. */
@@ -114,6 +111,7 @@ final class ShellCommand {
     record Named(String file, int at) {}
 
     private final Shell shell;
+    private final ShellWords shellWords;
     // Where the commands run, relative to where the steps start; null where that is not known.
     private @Nullable String directory;
     private boolean tooDeep;
@@ -136,6 +134,7 @@ final class ShellCommand {
     ShellCommand(@Nullable String directory, Shell shell) {
         this.directory = directory;
         this.shell = shell;
+        this.shellWords = new ShellWords(shell);
     }
 
     /**
@@ -151,7 +150,7 @@ final class ShellCommand {
         }
         if (base == null
                 || written.isEmpty()
-                || written.indexOf(UNKNOWN) >= 0
+                || written.indexOf(ShellLexer.UNKNOWN) >= 0
                 || written.contains("$")
                 || written.startsWith("~")
                 || written.startsWith("/")
@@ -247,15 +246,15 @@ final class ShellCommand {
         // Only a POSIX shell runs parentheses apart; their directories carry over its lines.
         boolean apartInParens = shell == Shell.POSIX;
         List<@Nullable String> open = depth == 0 ? subshells : new ArrayList<>();
-        Parse parse = new Parse(line, shell, open.size(), depth == 0 ? braces : 0);
+        ShellLexer parse = new ShellLexer(line, shell, open.size(), depth == 0 ? braces : 0);
         if (depth == 0) {
-            heredocs = List.copyOf(parse.heredocs);
-            braces = parse.braces;
+            heredocs = List.copyOf(parse.heredocs());
+            braces = parse.braces();
         }
         Optional<Named> first = Optional.empty();
-        List<Command> commands = parse.commands;
+        List<ShellLexer.Command> commands = parse.commands();
         for (int k = 0; k < commands.size(); k++) {
-            Command command = commands.get(k);
+            ShellLexer.Command command = commands.get(k);
             if (apartInParens) {
                 enter(open, command.parens());
             }
@@ -272,7 +271,7 @@ final class ShellCommand {
         }
         if (apartInParens) {
             if (depth == 0) {
-                enter(open, parse.parens);
+                enter(open, parse.parens());
             } else if (!open.isEmpty()) {
                 directory = open.get(0);
             }
@@ -304,8 +303,8 @@ final class ShellCommand {
         }
     }
 
-    private Optional<Named> ofCommand(List<Command> commands, int k, int depth) {
-        Command command = commands.get(k);
+    private Optional<Named> ofCommand(List<ShellLexer.Command> commands, int k, int depth) {
+        ShellLexer.Command command = commands.get(k);
         List<String> words = command.words();
         Map<String, Set<String>> wrappers =
                 switch (shell) {
@@ -325,7 +324,7 @@ final class ShellCommand {
                 i++;
                 continue;
             }
-            Set<String> withArgument = wrappers.get(name(word));
+            Set<String> withArgument = wrappers.get(shellWords.name(word));
             if (withArgument == null) {
                 break;
             }
@@ -346,21 +345,24 @@ final class ShellCommand {
         if (i >= words.size()) {
             return Optional.empty();
         }
-        @Nullable String joined = joinedTarget(words.get(i));
+        @Nullable String joined = shellWords.joinedTarget(words.get(i));
         if (joined != null) {
             List<String> targets = new ArrayList<>(List.of(joined));
             targets.addAll(words.subList(i + 1, words.size()));
-            move("cd", arguments(targets), sure(commands, k, i));
+            move("cd", shellWords.arguments(targets), sure(commands, k, i));
             return Optional.empty();
         }
-        String name = name(words.get(i));
+        String name = shellWords.name(words.get(i));
         @Nullable String move = (shell == Shell.POSIX ? MOVES : WINDOWS_MOVES).get(name);
         if (move != null) {
-            move(move, arguments(words.subList(i + 1, words.size())), sure(commands, k, i));
+            move(
+                    move,
+                    shellWords.arguments(words.subList(i + 1, words.size())),
+                    sure(commands, k, i));
             return Optional.empty();
         }
         if (shell == Shell.POSIX && SHELLS.contains(name)) {
-            int at = script(words, i + 1);
+            int at = ShellWords.script(words, i + 1);
             return at < 0
                     ? Optional.empty()
                     : apart(words.get(at), depth)
@@ -386,67 +388,10 @@ final class ShellCommand {
         return Optional.empty();
     }
 
-    // The target of a cd a Windows shell takes joined to its name, as in cd.. or cd\; null for
-    // any other word.
-    private @Nullable String joinedTarget(String word) {
-        List<String> names =
-                switch (shell) {
-                    case CMD -> List.of("chdir", "cd");
-                    case POWERSHELL -> List.of("cd", "sl");
-                    case POSIX -> List.of();
-                };
-        for (String name : names) {
-            if (word.length() > name.length()
-                    && word.regionMatches(true, 0, name, 0, name.length())
-                    && "./\\".indexOf(word.charAt(name.length())) >= 0) {
-                return word.substring(name.length());
-            }
-        }
-        return null;
-    }
-
-    // A command's name as the shell finds it: Windows shells ignore case and the extension.
-    private String name(String word) {
-        if (shell == Shell.POSIX) {
-            int slash = word.lastIndexOf('/');
-            return slash < 0 ? word : word.substring(slash + 1);
-        }
-        int slash = Math.max(word.lastIndexOf('/'), word.lastIndexOf('\\'));
-        String name = (slash < 0 ? word : word.substring(slash + 1)).toLowerCase(Locale.ROOT);
-        return WINDOWS_EXECUTABLE.matcher(name).replaceFirst("");
-    }
-
-    // The arguments of a cd, without the options that only say how to name its target.
-    private List<String> arguments(List<String> words) {
-        List<String> arguments = new ArrayList<>();
-        for (String word : words) {
-            String option = word.toLowerCase(Locale.ROOT);
-            boolean naming =
-                    switch (shell) {
-                        case CMD -> option.equals("/d");
-                        case POWERSHELL -> option.equals("-path") || option.equals("-literalpath");
-                        case POSIX -> false;
-                    };
-            if (!naming) {
-                arguments.add(path(word));
-            }
-        }
-        return arguments;
-    }
-
-    // A path as written, with the separator Windows shells also take.
-    private String path(String word) {
-        if (shell == Shell.POSIX) {
-            return word;
-        }
-        // A drive, or a provider such as env:, is no place in the workspace.
-        return word.indexOf(':') >= 0 ? String.valueOf(UNKNOWN) : word.replace('\\', '/');
-    }
-
     // Whether a cd surely runs, and in the shell itself: not under a condition, a loop, a
     // pipeline or the background, unless what follows it on failure only ends the script.
-    private boolean sure(List<Command> commands, int k, int at) {
-        Command command = commands.get(k);
+    private boolean sure(List<ShellLexer.Command> commands, int k, int at) {
+        ShellLexer.Command command = commands.get(k);
         // Parentheses of a Windows shell group commands that run in the shell itself, and a
         // PowerShell block may run any number of times.
         if (control > 0
@@ -457,13 +402,13 @@ final class ShellCommand {
         }
         String before = command.before();
         for (int j = k; shell == Shell.POSIX && before.equals("&&") && j > 0; j--) {
-            Command previous = commands.get(j - 1);
+            ShellLexer.Command previous = commands.get(j - 1);
             if (!SUCCEEDS.contains(previous.words()) || !previous.substitutions().isEmpty()) {
                 break;
             }
             before = previous.before();
         }
-        @Nullable Command next = k + 1 < commands.size() ? commands.get(k + 1) : null;
+        ShellLexer.@Nullable Command next = k + 1 < commands.size() ? commands.get(k + 1) : null;
         String after = command.after();
         boolean ends =
                 after.equals("||")
@@ -494,7 +439,7 @@ final class ShellCommand {
 
     // A file as Maven, run in the directory, reads it; an absolute one is left as written.
     private Optional<Named> fromStart(String written, int at) {
-        String file = path(written);
+        String file = shellWords.path(written);
         if (file.startsWith("/")) {
             return Optional.of(new Named(file, at));
         }
@@ -502,25 +447,6 @@ final class ShellCommand {
             return Optional.empty();
         }
         return Optional.of(new Named(directory.isEmpty() ? file : directory + "/" + file, at));
-    }
-
-    // The word of the script a shell is given with -c, alone or among other short options as in
-    // -ec; -1 for none.
-    private static int script(List<String> words, int from) {
-        boolean command = false;
-        int k = from;
-        while (k < words.size() && words.get(k).startsWith("-")) {
-            String option = words.get(k++);
-            if (option.equals("--")) {
-                break;
-            }
-            if (option.equals("-o")) {
-                k++;
-            } else if (!option.startsWith("--") && option.indexOf('c') > 0) {
-                command = true;
-            }
-        }
-        return command && k < words.size() ? k : -1;
     }
 
     /**
@@ -556,332 +482,6 @@ final class ShellCommand {
                 case LINE_START -> line.startsWith(end);
                 case WITHIN -> line.contains(end);
             };
-        }
-    }
-
-    // A command, where its words start in the line, what comes before and after it, and how deep
-    // in parentheses it runs.
-    private record Command(
-            List<String> words,
-            List<Integer> starts,
-            List<String> substitutions,
-            List<Integer> substitutionStarts,
-            String before,
-            String after,
-            int parens,
-            int braces) {}
-
-    // One pass over a line as a shell reads it.
-    private static final class Parse {
-        private final String line;
-        private final Shell shell;
-        private final List<Command> commands = new ArrayList<>();
-        private final List<Heredoc> heredocs = new ArrayList<>();
-        private List<String> words = new ArrayList<>();
-        private List<Integer> starts = new ArrayList<>();
-        private List<String> substitutions = new ArrayList<>();
-        private List<Integer> substitutionStarts = new ArrayList<>();
-        private final StringBuilder word = new StringBuilder();
-        private boolean inWord;
-        private int start;
-        private String before = "";
-        private int parens;
-        private int braces;
-        private int heredoc; // 0, or 1 for << and 2 for <<- waiting for the end's word
-        private int i;
-
-        Parse(String line, Shell shell, int parens, int braces) {
-            this.line = line;
-            this.shell = shell;
-            this.parens = parens;
-            this.braces = braces;
-            while (i < line.length()) {
-                char c = line.charAt(i);
-                boolean atCommand = !inWord && words.isEmpty();
-                if (Character.isWhitespace(c)) {
-                    endWord();
-                    i++;
-                } else if (shell == Shell.CMD && atCommand && remark()) {
-                    break;
-                } else if (shell == Shell.CMD && atCommand && c == '@') {
-                    i++; // only keeps the command from being echoed
-                } else if (shell != Shell.CMD && c == '#' && !inWord) {
-                    break;
-                } else if (shell == Shell.POWERSHELL && !inWord && line.startsWith("<#", i)) {
-                    if (!blockComment()) {
-                        break;
-                    }
-                } else if (shell == Shell.POWERSHELL && hereString()) {
-                    break;
-                } else if (separator(c)) {
-                    String op =
-                            line.startsWith("&&", i) || line.startsWith("||", i)
-                                    ? line.substring(i, i + 2)
-                                    : line.startsWith(";;", i) ? ";" : String.valueOf(c);
-                    i += line.startsWith(";;", i) ? 2 : op.length();
-                    endCommand(op);
-                    if (op.equals("{")) {
-                        this.braces++;
-                    } else if (op.equals("}")) {
-                        this.braces = Math.max(0, this.braces - 1);
-                    } else if (op.equals("(")) {
-                        this.parens++;
-                    } else if (op.equals(")")) {
-                        this.parens = Math.max(0, this.parens - 1);
-                    }
-                } else if (shell == Shell.POSIX && line.startsWith("<<<", i)) {
-                    endWord();
-                    i += 3;
-                } else if (shell == Shell.POSIX && line.startsWith("<<", i)) {
-                    endWord();
-                    i += 2;
-                    heredoc = 1;
-                    if (i < line.length() && line.charAt(i) == '-') {
-                        heredoc = 2;
-                        i++;
-                    }
-                } else {
-                    if (!inWord) {
-                        start = i;
-                    }
-                    wordPart(c);
-                }
-            }
-            endCommand("");
-        }
-
-        private boolean separator(char c) {
-            return (c == ';' && shell != Shell.CMD)
-                    || c == '&'
-                    || c == '|'
-                    || c == '('
-                    || c == ')'
-                    || (shell == Shell.POWERSHELL && (c == '{' || c == '}'));
-        }
-
-        private void wordPart(char c) {
-            if (shell == Shell.POWERSHELL && line.startsWith("${", i)) {
-                // A variable named in braces, no block.
-                int end = line.indexOf('}', i);
-                i = end < 0 ? line.length() : end + 1;
-                append(UNKNOWN);
-            } else if (c == shell.escape()) {
-                if (i + 1 < line.length()) {
-                    append(line.charAt(i + 1));
-                }
-                i += 2;
-            } else if (c == '\'' && shell != Shell.CMD) {
-                singleQuoted();
-            } else if (c == '"') {
-                i++;
-                doubleQuoted();
-            } else if (shell == Shell.CMD && c == '%') {
-                append(UNKNOWN); // a variable, expanded before the command runs
-                i++;
-            } else if (!substitution()) {
-                append(c);
-                i++;
-            }
-        }
-
-        // A REM or :: at a command's start makes the rest of the line a comment.
-        private boolean remark() {
-            int after = i + 3;
-            return line.startsWith("::", i)
-                    || (line.regionMatches(true, i, "rem", 0, 3)
-                            && (after == line.length()
-                                    || Character.isWhitespace(line.charAt(after))));
-        }
-
-        // A <# … #> at i: skipped, or false when it goes on past the line.
-        private boolean blockComment() {
-            int end = line.indexOf("#>", i + 2);
-            if (end < 0) {
-                heredocs.add(new Heredoc("#>", Heredoc.Kind.WITHIN));
-                return false;
-            }
-            i = end + 2;
-            return true;
-        }
-
-        // A here-string opened at i, the last on the line: its lines are text, no commands.
-        private boolean hereString() {
-            if (!(line.startsWith("@'", i) || line.startsWith("@\"", i))) {
-                return false;
-            }
-            // Read up to the first other character only, so a long line is read once.
-            for (int j = i + 2; j < line.length(); j++) {
-                if (!Character.isWhitespace(line.charAt(j))) {
-                    return false;
-                }
-            }
-            if (!inWord) {
-                start = i;
-            }
-            heredocs.add(new Heredoc(line.charAt(i + 1) + "@", Heredoc.Kind.LINE_START));
-            append(UNKNOWN);
-            i = line.length();
-            return true;
-        }
-
-        private void singleQuoted() {
-            inWord = true;
-            int j = i + 1;
-            while (j < line.length()) {
-                char c = line.charAt(j);
-                if (c == '\'') {
-                    // PowerShell writes a quote inside single quotes as two.
-                    if (shell == Shell.POWERSHELL
-                            && j + 1 < line.length()
-                            && line.charAt(j + 1) == '\'') {
-                        word.append('\'');
-                        j += 2;
-                        continue;
-                    }
-                    break;
-                }
-                word.append(c);
-                j++;
-            }
-            i = j + 1;
-        }
-
-        private void doubleQuoted() {
-            inWord = true;
-            while (i < line.length()) {
-                char c = line.charAt(i);
-                boolean hasNext = i + 1 < line.length();
-                if (c == '"') {
-                    if (shell == Shell.POWERSHELL && hasNext && line.charAt(i + 1) == '"') {
-                        word.append('"');
-                        i += 2;
-                        continue;
-                    }
-                    i++;
-                    return;
-                }
-                if (shell == Shell.POSIX
-                        && c == '\\'
-                        && hasNext
-                        && "\"\\$`".indexOf(line.charAt(i + 1)) >= 0) {
-                    word.append(line.charAt(i + 1));
-                    i += 2;
-                } else if (shell == Shell.POWERSHELL && c == '`' && hasNext) {
-                    word.append(line.charAt(i + 1));
-                    i += 2;
-                } else if (shell == Shell.CMD && c == '%') {
-                    word.append(UNKNOWN);
-                    i++;
-                } else if (!substitution()) {
-                    word.append(c);
-                    i++;
-                }
-            }
-        }
-
-        // A $(…), or in a POSIX shell `…`, at i: what it runs is a command of its own, its
-        // output unknown.
-        private boolean substitution() {
-            char c = line.charAt(i);
-            int at = i;
-            if (c == '`' && shell == Shell.POSIX) {
-                StringBuilder inner = new StringBuilder();
-                int j = i + 1;
-                while (j < line.length() && line.charAt(j) != '`') {
-                    if (line.charAt(j) == '\\' && j + 1 < line.length()) {
-                        j++;
-                    }
-                    inner.append(line.charAt(j++));
-                }
-                substitutions.add(inner.toString());
-                i = j + 1;
-            } else if (c == '$'
-                    && shell != Shell.CMD
-                    && i + 1 < line.length()
-                    && line.charAt(i + 1) == '(') {
-                int end = closing(i + 2);
-                substitutions.add(line.substring(i + 2, end));
-                i = end + 1;
-            } else {
-                return false;
-            }
-            substitutionStarts.add(at);
-            append(UNKNOWN);
-            return true;
-        }
-
-        // The ')' that closes a '(' just before from, past quotes and escapes.
-        private int closing(int from) {
-            int depth = 1;
-            int j = from;
-            while (j < line.length()) {
-                char c = line.charAt(j);
-                if (c == shell.escape()) {
-                    j += 2;
-                } else if (c == '\'' || c == '"') {
-                    j = closingQuote(j);
-                } else if (c == '(') {
-                    depth++;
-                    j++;
-                } else if (c == ')' && --depth == 0) {
-                    return j;
-                } else {
-                    j++;
-                }
-            }
-            return line.length();
-        }
-
-        private int closingQuote(int open) {
-            char quote = line.charAt(open);
-            int j = open + 1;
-            while (j < line.length() && line.charAt(j) != quote) {
-                j += quote == '"' && line.charAt(j) == shell.escape() ? 2 : 1;
-            }
-            return j + 1;
-        }
-
-        private void append(char c) {
-            word.append(c);
-            inWord = true;
-        }
-
-        private void endWord() {
-            if (inWord) {
-                if (heredoc > 0) {
-                    heredocs.add(
-                            new Heredoc(
-                                    word.toString(),
-                                    heredoc == 2 ? Heredoc.Kind.TABBED_LINE : Heredoc.Kind.LINE));
-                    heredoc = 0;
-                } else {
-                    words.add(word.toString());
-                    starts.add(start);
-                }
-                word.setLength(0);
-                inWord = false;
-            }
-        }
-
-        private void endCommand(String after) {
-            endWord();
-            if (!words.isEmpty() || !substitutions.isEmpty()) {
-                commands.add(
-                        new Command(
-                                words,
-                                starts,
-                                substitutions,
-                                substitutionStarts,
-                                before,
-                                after,
-                                parens,
-                                braces));
-                words = new ArrayList<>();
-                starts = new ArrayList<>();
-                substitutions = new ArrayList<>();
-                substitutionStarts = new ArrayList<>();
-            }
-            before = after;
         }
     }
 }

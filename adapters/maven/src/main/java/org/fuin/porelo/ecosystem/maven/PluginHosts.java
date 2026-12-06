@@ -47,12 +47,12 @@ final class PluginHosts {
     }
 
     private static List<Reached> links(Plugin plugin) {
-        return ToolNeeds.settings(plugin)
+        return PluginSettings.settings(plugin)
                 .map(configuration -> configuration.getChild("links"))
                 .filter(links -> links != null)
                 .flatMap(links -> Arrays.stream(links.getChildren("link")))
                 .filter(link -> link.getValue() != null && reachesAHost(link.getValue()))
-                .map(link -> new Reached(link.getValue().strip(), ToolNeeds.location(link)))
+                .map(link -> new Reached(link.getValue().strip(), PluginSettings.location(link)))
                 .toList();
     }
 
@@ -75,12 +75,12 @@ final class PluginHosts {
     }
 
     private static List<Reached> servers(Plugin plugin) {
-        return ToolNeeds.settings(plugin)
+        return PluginSettings.settings(plugin)
                 .map(configuration -> configuration.getChild("pgpKeyServer"))
                 .filter(server -> server != null && server.getValue() != null)
                 .flatMap(
                         (Xpp3Dom server) ->
-                                split(server.getValue(), ToolNeeds.location(server)).stream())
+                                split(server.getValue(), PluginSettings.location(server)).stream())
                 .toList();
     }
 
