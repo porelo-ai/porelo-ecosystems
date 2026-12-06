@@ -180,12 +180,16 @@ class VendorHttpTest {
 
     @Test
     void theServicesFactorScalesTheCallsLimit() throws IOException {
+        java.util.concurrent.atomic.AtomicBoolean first =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext(
                 "/",
                 exchange -> {
                     try {
-                        Thread.sleep(Duration.ofMillis(50));
+                        // The first answer is slower than a request's scaled limit, as one
+                        // request on a loaded machine may be.
+                        Thread.sleep(Duration.ofMillis(first.getAndSet(false) ? 700 : 50));
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
@@ -195,27 +199,40 @@ class VendorHttpTest {
                 });
         server.start();
         try {
+            // The call's time runs from when it is made.
+            long started = System.nanoTime();
             VendorHttp http =
                     new VendorHttp(
                             "porelo-ecosystem-test", Map.of(), LimitFactors.parse("services=0.1"));
             URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
             java.util.concurrent.atomic.AtomicInteger answered =
                     new java.util.concurrent.atomic.AtomicInteger();
-            long started = System.nanoTime();
 
-            assertThatThrownBy(
-                            () -> {
-                                while (true) {
-                                    http.text(uri);
-                                    answered.incrementAndGet();
-                                }
-                            })
-                    .isInstanceOf(IOException.class);
+            // A request may run past its own scaled limit; only the call's end stops the loop.
+            // Bounded, so a call that never ends fails the test instead of hanging it.
+            String ended = "";
+            while (System.nanoTime() - started < Duration.ofSeconds(6).toNanos()) {
+                try {
+                    http.text(uri);
+                    answered.incrementAndGet();
+                } catch (IOException e) {
+                    if ("the call's time is up".equals(e.getMessage())) {
+                        ended = e.getMessage();
+                        break;
+                    }
+                }
+            }
+            Duration took = Duration.ofNanos(System.nanoTime() - started);
+
+            assertThat(ended)
+                    .as("the call's own limit ended it")
+                    .isEqualTo("the call's time is up");
             assertThat(answered.get())
-                    .as("the requests were answered, so the call's own limit ended it")
-                    .isGreaterThan(5);
-            assertThat(Duration.ofNanos(System.nanoTime() - started))
+                    .as("the requests after the slow one were answered")
+                    .isPositive();
+            assertThat(took)
                     .as("a tenth of the 20 s a call's requests share, not all of them")
+                    .isGreaterThanOrEqualTo(Duration.ofSeconds(2))
                     .isLessThan(Duration.ofSeconds(6));
         } finally {
             server.stop(0);
