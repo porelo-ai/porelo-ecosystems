@@ -288,6 +288,119 @@ class OwnSettingsTest extends DetectionCase {
                 .anyMatch(x -> x.key().equals("host.corp.example.org"));
     }
 
+    // A settings file whose profile corp, when on, reaches corp.example.org.
+    private static String corpProfile(String activation, String active) {
+        return """
+                <settings><profiles><profile><id>corp</id>
+                  %s
+                  <repositories><repository><id>inhouse</id>
+                    <url>https://corp.example.org/maven</url></repository></repositories>
+                </profile></profiles>%s</settings>
+                """
+                .formatted(activation, active);
+    }
+
+    private static final String ON_BY_FILTER =
+            "<activation><property><name>filter</name><value>true</value></property></activation>";
+    private static final String ACTIVE =
+            "<activeProfiles><activeProfile>corp</activeProfile></activeProfiles>";
+
+    /**
+     * Harm prevented: the build is given a host of a settings profile Maven leaves off, by a
+     * property only a pom sets or by -P turning it off.
+     */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "nothing turns it on | none | -s~settings.xml",
+                "-P!corp turns it off | active | -s~settings.xml~-P!corp",
+                "-P on the next line turns it off | active | -s~settings.xml~-P~!corp",
+                "the pom's property | filter | -s~settings.xml",
+                "the parent pom's property | filter | -s~settings.xml",
+                "a pom profile's property | filter | -s~settings.xml"
+            })
+    void aSettingsProfileMavenLeavesOffOpensNoHost(String why, String on, String config)
+            throws IOException {
+        String properties = "<properties><filter>true</filter></properties>";
+        String pom =
+                switch (why) {
+                    case "the pom's property" -> project("child", properties);
+                    case "the parent pom's property" ->
+                            project("child", Fixture.parent("parent", "parent/pom.xml"));
+                    case "a pom profile's property" ->
+                            project(
+                                    "child",
+                                    "<profiles><profile><id>p</id><activation>"
+                                            + "<activeByDefault>true</activeByDefault></activation>"
+                                            + properties
+                                            + "</profile></profiles>");
+                    default -> project("child", "");
+                };
+        f.pom("pom.xml", pom)
+                .pom("parent/pom.xml", project("parent", properties))
+                .pom(
+                        "settings.xml",
+                        corpProfile(
+                                on.equals("filter") ? ON_BY_FILTER : "",
+                                on.equals("active") ? ACTIVE : ""))
+                .pom(".mvn/maven.config", config.replace("~", "\n") + "\n");
+
+        assertThat(detect().findings())
+                .as("Maven leaves it off: %s", why)
+                .noneMatch(x -> x.key().equals("host.corp.example.org"));
+    }
+
+    /** Harm prevented: a settings profile Maven turns on is left off, and its host refused. */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "-D with its value on the next line | filter | -s~settings.xml~-D~filter=true",
+                "-P with its id on the next line | none | -s~settings.xml~-P~corp",
+                "-D joined to its value | filter | -s~settings.xml~-Dfilter=true"
+            })
+    void aSettingsProfileMavenTurnsOnOpensItsHost(String why, String on, String config)
+            throws IOException {
+        f.pom("pom.xml", project("child", ""))
+                .pom("settings.xml", corpProfile(on.equals("filter") ? ON_BY_FILTER : "", ""))
+                .pom(".mvn/maven.config", config.replace("~", "\n") + "\n");
+
+        assertThat(detect().findings())
+                .as("Maven turns it on: %s", why)
+                .anyMatch(x -> x.key().equals("host.corp.example.org"));
+    }
+
+    /**
+     * Harm prevented: of two settings profiles of one id, which Maven both turns on with a warning,
+     * only one's host is opened.
+     */
+    @Test
+    void bothSettingsProfilesOfOneIdOpenTheirHosts() throws IOException {
+        f.pom("pom.xml", project("child", ""))
+                .pom(
+                        "settings.xml",
+                        """
+                        <settings><profiles>
+                          <profile><id>corp</id>
+                            <repositories><repository><id>a</id>
+                              <url>https://a.example.org/m2</url></repository></repositories>
+                          </profile>
+                          <profile><id>corp</id>
+                            <repositories><repository><id>b</id>
+                              <url>https://b.example.org/m2</url></repository></repositories>
+                          </profile>
+                        </profiles>
+                        <activeProfiles><activeProfile>corp</activeProfile></activeProfiles></settings>
+                        """)
+                .pom(".mvn/maven.config", "-s\nsettings.xml\n");
+
+        assertThat(detect().findings())
+                .as("each profile's repository is reached")
+                .anyMatch(x -> x.key().equals("host.a.example.org"))
+                .anyMatch(x -> x.key().equals("host.b.example.org"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"none", "outside", "missing"})
     void withoutACheckedInFileOnlyTheGeneratedOneIsRead(String which) throws IOException {
@@ -413,7 +526,11 @@ class OwnSettingsTest extends DetectionCase {
                 "      - run: |\n          (\n          cd a\n          )\n          cd sub\n"
                         + "          mvn -s settings.xml verify",
                 "      - shell: pwsh\n        run: |\n          <# set up #>\n          cd sub\n"
-                        + "          <# build #>\n          mvn -s settings.xml verify"
+                        + "          <# build #>\n          mvn -s settings.xml verify",
+                "      - run: |\n          build() {\n          echo x\n          }\n          cd sub\n"
+                        + "          mvn -s settings.xml verify",
+                "      - run: |\n          if a; then if b; then x; fi; fi\n          cd sub\n"
+                        + "          mvn -s settings.xml verify"
             })
     void aSettingsFileIsReadWhereTheStepRuns(String step) throws IOException {
         f.pom("sub/settings.xml", CHECKED_IN).pom("a/settings.xml", CHECKED_IN);
@@ -846,6 +963,141 @@ class OwnSettingsTest extends DetectionCase {
                 .as("the other named once")
                 .singleElement()
                 .satisfies(u -> assertThat(u.note()).contains("other.xml"));
+    }
+
+    /**
+     * Harm prevented: a step on a Windows runner with no shell set is read as bash, which GitHub
+     * runs there in pwsh, and the file of its own cd is missed.
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "jobs:\n  build:\n    runs-on: windows-latest\n    steps:\n"
+                        + "      - run: cd .\\build; mvn -s settings.xml verify",
+                "jobs:\n  build:\n    runs-on: [windows-2022]\n    steps:\n"
+                        + "      - run: mvn -s build\\settings.xml verify",
+                "jobs:\n  build:\n    runs-on: [self-hosted, windows]\n    steps:\n"
+                        + "      - run: mvn -s build\\settings.xml verify",
+                "jobs:\n  build:\n    runs-on:\n      group: w\n      labels: windows-latest\n"
+                        + "    steps:\n      - run: mvn -s build\\settings.xml verify",
+                "jobs:\n  build:\n    runs-on: windows-latest\n    steps:\n"
+                        + "      - shell: pwsh\n        run: |\n          if ($x) { echo y }\n"
+                        + "          cd build\n          mvn -s settings.xml verify"
+            })
+    void aStepOnAWindowsRunnerIsReadAsPwsh(String body) throws IOException {
+        f.pom("build/settings.xml", CHECKED_IN);
+        workflow("build.yml", body + "\n");
+
+        assertThat(only("extension.ownSettings").value())
+                .as("as pwsh reads %s", body)
+                .isEqualTo("build/settings.xml");
+    }
+
+    /**
+     * Harm prevented: a step bash runs, on Linux or by its own shell on Windows, is read as pwsh,
+     * and a bash escape is misread.
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "    runs-on: ubuntu-latest\n    steps:\n      - run: |\n",
+                "    runs-on: windows-latest\n    steps:\n      - shell: bash\n        run: |\n"
+            })
+    void aStepBashRunsIsReadAsBash(String job) throws IOException {
+        workflow(
+                "build.yml",
+                "jobs:\n  build:\n"
+                        + job
+                        + "          mvn -B \\\n            -s settings.xml verify\n");
+
+        assertThat(only("extension.ownSettings").value()).isEqualTo("settings.xml");
+    }
+
+    /**
+     * Harm prevented: a runner chosen by an expression or a group is read as bash, and a file a
+     * Windows leg never passes is taken.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"${{ matrix.os }}", "[self-hosted, '${{ inputs.os }}']", "{group: w}"})
+    void aStepOnARunnerNotWrittenOutIsNotRead(String runsOn) throws IOException {
+        // bash reads build\settings.xml as buildsettings.xml, pwsh as build/settings.xml.
+        f.pom("buildsettings.xml", CHECKED_IN);
+        workflow(
+                "build.yml",
+                "jobs:\n  build:\n    runs-on: "
+                        + runsOn
+                        + "\n    steps:\n      - run: mvn -s build\\settings.xml verify\n");
+
+        assertThat(detect().findings())
+                .as("which shell runs it is not known under %s", runsOn)
+                .noneMatch(x -> x.key().equals("extension.ownSettings"));
+    }
+
+    /**
+     * Harm prevented: a second checkout of the own repository at another ref is read as the first,
+     * and the file a build of that other ref names is taken for the checkout's.
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "      - uses: actions/checkout@v4\n"
+                        + "      - uses: actions/checkout@v4\n        with:\n          ref: gh-pages\n"
+                        + "          path: pages\n"
+                        + "      - working-directory: pages\n        run: mvn -s settings.xml",
+                "      - uses: actions/checkout@v4\n"
+                        + "      - uses: actions/checkout@v4\n        with:\n          ref: release\n"
+                        + "      - run: mvn -s settings.xml verify"
+            })
+    void aCheckoutOfAnotherRefIsNotTheCheckouts(String step) throws IOException {
+        workflow("build.yml", step + "\n");
+
+        assertThat(detect().findings())
+                .as("another ref's file for %s", step)
+                .noneMatch(x -> x.key().equals("extension.ownSettings"));
+    }
+
+    /** Harm prevented: the one checkout of a job, at the ref it names, is read as another's. */
+    @Test
+    void aCheckoutOfTheRunsOwnRefIsTheCheckouts() throws IOException {
+        workflow(
+                "build.yml",
+                "      - uses: actions/checkout@v4\n        with:\n"
+                        + "          ref: ${{ github.event.pull_request.head.sha }}\n"
+                        + "      - run: mvn -s settings.xml verify\n");
+
+        assertThat(only("extension.ownSettings").value()).isEqualTo("settings.xml");
+    }
+
+    /**
+     * Harm prevented: a cd inside a function body, or under a condition nested on one line, is
+     * taken as surely run, and the file of a directory the build may never enter is taken.
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "      - run: |\n          build() {\n          cd sub\n          }\n"
+                        + "          mvn -s settings.xml verify",
+                "      - run: |\n          function build {\n          echo x\n          cd sub\n"
+                        + "          }\n          mvn -s settings.xml verify",
+                "      - run: |\n          build()\n          {\n          cd sub\n          }\n"
+                        + "          mvn -s settings.xml verify",
+                "      - run: if a; then if b; then x; fi; cd sub; fi; mvn -s settings.xml",
+                "      - run: |\n          if a; then if b; then x; fi\n          cd sub\n"
+                        + "          fi\n          mvn -s settings.xml verify",
+                "      - run: while a; do if b; then x; fi; cd sub; done; mvn -s settings.xml",
+                "      - run: if a; then for d in x; do y; done; cd sub; fi; mvn -s settings.xml",
+                "      - run: if a; then command -v done; cd sub; fi; mvn -s settings.xml"
+            })
+    void aPosixCdTheReadingCannotBeSureOfIsNotTheBuilds(String step) throws IOException {
+        f.pom("sub/settings.xml", CHECKED_IN);
+        workflow("build.yml", step + "\n");
+
+        assertThat(detect().findings())
+                .as("the file of sub is not the build's in %s", step)
+                .noneMatch(
+                        x ->
+                                x.key().equals("extension.ownSettings")
+                                        && x.value().equals("sub/settings.xml"));
     }
 
     /** Harm prevented: a block Porelo passes unread points the adapter out of the checkout. */

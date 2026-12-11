@@ -84,11 +84,19 @@ final class WorkflowSteps {
             if (!(get(job, "steps") instanceof SequenceNode steps)) {
                 continue;
             }
+            @Nullable String runnerShell = runnerShell(get(job, "runs-on"));
             // Where the checkout lies under where the steps start; null where not known.
             @Nullable String checkoutAt = "";
+            boolean checkedOut = false;
             for (Node step : steps.getValue()) {
                 if (ownCheckout(step)) {
-                    checkoutAt = ShellCommand.directory(scalar(get(get(step, "with"), "path")), "");
+                    // A later checkout at a ref of its own holds another commit's files.
+                    checkoutAt =
+                            checkedOut && get(get(step, "with"), "ref") != null
+                                    ? null
+                                    : ShellCommand.directory(
+                                            scalar(get(get(step, "with"), "path")), "");
+                    checkedOut = true;
                 }
                 // A script an alias names again is the same script, read once.
                 if (get(step, "run") instanceof ScalarNode run && read.add(run)) {
@@ -99,7 +107,7 @@ final class WorkflowSteps {
                     Optional<ShellCommand.Shell> kind =
                             ShellCommand.Shell.named(
                                     shell == null
-                                            ? null
+                                            ? runnerShell
                                             : Objects.requireNonNullElse(scalar(shell), ""));
                     if (kind.isPresent()) {
                         ShellCommand reader =
@@ -221,6 +229,35 @@ final class WorkflowSteps {
             }
         }
         return null;
+    }
+
+    // The shell GitHub runs a step with no shell set in: pwsh on a Windows runner, bash on any
+    // other (null); empty, a shell no script is read with, where the labels are not written out.
+    private static @Nullable String runnerShell(@Nullable Node runsOn) {
+        List<Node> labels =
+                runsOn instanceof SequenceNode list
+                        ? list.getValue()
+                        : runsOn instanceof MappingNode
+                                ? sequence(get(runsOn, "labels"))
+                                : runsOn == null ? List.of() : List.of(runsOn);
+        if (runsOn != null && labels.isEmpty()) {
+            return "";
+        }
+        boolean windows = false;
+        for (Node label : labels) {
+            @Nullable String name = scalar(label);
+            if (name == null || name.contains("${{")) {
+                return "";
+            }
+            windows |= name.toLowerCase(Locale.ROOT).startsWith("windows");
+        }
+        return windows ? "pwsh" : null;
+    }
+
+    private static List<Node> sequence(@Nullable Node node) {
+        return node instanceof SequenceNode list
+                ? list.getValue()
+                : node == null ? List.of() : List.of(node);
     }
 
     // A step that checks out the workflow's own repository, which moves where its files lie.

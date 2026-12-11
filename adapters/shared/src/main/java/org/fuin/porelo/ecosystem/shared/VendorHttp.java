@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +38,7 @@ public final class VendorHttp implements VendorFetch, AutoCloseable {
     public static final int MOST_BYTES = 16 * 1024 * 1024;
 
     private final String agent;
+    private final Set<String> schemes;
     private final HttpClient client;
     private final Duration perRequest;
     private final long deadline;
@@ -44,18 +46,34 @@ public final class VendorHttp implements VendorFetch, AutoCloseable {
     /**
      * Connects as the person's own settings say.
      *
-     * @param agent The adapter's package name, which a vendor reads as who asks.
+     * @param agent The adapter's package name, which a vendor reads as who asks; never blank.
      * @param proxies The proxy variables passed in, by name; never read from the environment.
      * @param limits The factors Porelo passed; a request's and a call's limit follow {@code
      *     services}.
      * @throws ToolUnavailable when a proxy variable cannot be read
+     * @throws IllegalArgumentException when the agent is blank
      */
     public VendorHttp(String agent, Map<String, String> proxies, LimitFactors limits) {
-        this(agent, proxies, limits.services(PER_REQUEST), limits.services(PER_CALL));
+        this(agent, proxies, limits, Set.of("https"));
     }
 
-    VendorHttp(String agent, Map<String, String> proxies, Duration perRequest, Duration perCall) {
+    VendorHttp(
+            String agent, Map<String, String> proxies, LimitFactors limits, Set<String> schemes) {
+        this(agent, proxies, limits.services(PER_REQUEST), limits.services(PER_CALL), schemes);
+    }
+
+    // The schemes a URL may have: a vendor is asked by https only, a loopback server also by http.
+    VendorHttp(
+            String agent,
+            Map<String, String> proxies,
+            Duration perRequest,
+            Duration perCall,
+            Set<String> schemes) {
+        if (agent.isBlank()) {
+            throw new IllegalArgumentException("a vendor is told who asks");
+        }
         this.agent = agent;
+        this.schemes = Set.copyOf(schemes);
         this.perRequest = perRequest;
         this.deadline = System.nanoTime() + perCall.toNanos();
         this.client =
@@ -69,6 +87,11 @@ public final class VendorHttp implements VendorFetch, AutoCloseable {
     // The whole exchange counts, redirects and body too: the client's own timeout ends at headers.
     @Override
     public String text(URI uri) throws IOException {
+        if (uri.getScheme() == null
+                || !schemes.contains(uri.getScheme().toLowerCase(Locale.ROOT))
+                || uri.getHost() == null) {
+            throw new IOException("an address that is no https address of a host");
+        }
         long left = Math.min(perRequest.toNanos(), deadline - System.nanoTime());
         if (left <= 0) {
             throw new IOException("the call's time is up");

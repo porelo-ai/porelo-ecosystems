@@ -121,8 +121,11 @@ final class ShellCommand {
     private final List<@Nullable String> subshells = new ArrayList<>();
     // How many PowerShell blocks the lines read so far are in.
     private int braces;
-    // How many conditions and loops the lines read so far are in.
+    // How many POSIX conditions and loops the lines read so far are in.
     private int control;
+    // How many POSIX brace groups the lines read so far are in; a function's body is one, which
+    // runs when the function is called, any number of times or never.
+    private int groups;
     private List<Heredoc> heredocs = List.of();
 
     /**
@@ -294,12 +297,14 @@ final class ShellCommand {
         @Nullable String here = directory;
         List<@Nullable String> pushedHere = new ArrayList<>(pushed);
         int controlHere = control;
+        int groupsHere = groups;
         try {
             return settingsFile(script, depth + 1);
         } finally {
             directory = here;
             pushed = pushedHere;
             control = controlHere;
+            groups = groupsHere;
         }
     }
 
@@ -313,12 +318,13 @@ final class ShellCommand {
                     case POWERSHELL -> Map.of();
                 };
         int i = 0;
+        // A POSIX reserved word counts where a command's name stands, after then or do too, but
+        // never as what a wrapper such as command or env runs, which is a command of that name.
+        boolean reserved = shell == Shell.POSIX;
         while (i < words.size()) {
             String word = words.get(i);
-            if (i == 0 && OPENS.contains(word)) {
-                control++;
-            } else if (i == 0 && CLOSES.contains(word)) {
-                control = Math.max(0, control - 1);
+            if (reserved) {
+                count(words, i);
             }
             if (ASSIGNMENT.matcher(word).matches() || KEYWORDS.contains(word)) {
                 i++;
@@ -328,6 +334,7 @@ final class ShellCommand {
             if (withArgument == null) {
                 break;
             }
+            reserved = false;
             i++;
             while (i < words.size() && words.get(i).startsWith("-")) {
                 String option = words.get(i++);
@@ -388,13 +395,32 @@ final class ShellCommand {
         return Optional.empty();
     }
 
-    // Whether a cd surely runs, and in the shell itself: not under a condition, a loop, a
-    // pipeline or the background, unless what follows it on failure only ends the script.
+    // Counts what a reserved word at a command's name opens or closes.
+    private void count(List<String> words, int i) {
+        String word = words.get(i);
+        if (OPENS.contains(word)) {
+            control++;
+        } else if (CLOSES.contains(word)) {
+            control = Math.max(0, control - 1);
+        } else if (word.equals("{")) {
+            groups++;
+        } else if (word.equals("}")) {
+            groups = Math.max(0, groups - 1);
+        } else if (word.equals("function") && words.subList(i + 1, words.size()).contains("{")) {
+            // function name { opens the body on its own line, beside the name.
+            groups++;
+        }
+    }
+
+    // Whether a cd surely runs, and in the shell itself: not under a condition, a loop, a brace
+    // group or function body, a pipeline or the background, unless what follows it on failure only
+    // ends the script.
     private boolean sure(List<ShellLexer.Command> commands, int k, int at) {
         ShellLexer.Command command = commands.get(k);
         // Parentheses of a Windows shell group commands that run in the shell itself, and a
         // PowerShell block may run any number of times.
         if (control > 0
+                || groups > 0
                 || at > 0
                 || (shell != Shell.POSIX && command.parens() > 0)
                 || command.braces() > 0) {

@@ -1,11 +1,11 @@
 package org.fuin.porelo.ecosystem.maven;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.apache.maven.model.Profile;
@@ -79,44 +79,43 @@ record UserSettings(
         Map<String, Proxy> allProxies = new LinkedHashMap<>();
         proxies.forEach(p -> allProxies.put(p.id(), p));
         global.proxies.forEach(p -> allProxies.putIfAbsent(p.id(), p));
-        Map<String, Profile> allActive = new LinkedHashMap<>();
-        Map<String, Profile> allIdle = new LinkedHashMap<>();
+        // Two profiles of one id in a file both count, as Maven warns of them and reads both; a
+        // global profile gives way to the person's of its id.
+        List<Profile> allActive = new ArrayList<>(activeProfiles);
+        List<Profile> allIdle = new ArrayList<>(idleProfiles);
         Set<String> mine = new LinkedHashSet<>();
-        for (Profile profile : activeProfiles) {
-            allActive.put(profile.getId(), profile);
-            mine.add(profile.getId());
-        }
+        activeProfiles.forEach(p -> mine.add(p.getId()));
         idleProfiles.forEach(p -> mine.add(p.getId()));
-        idleProfiles.forEach(p -> allIdle.put(p.getId(), p));
-        for (Profile profile : global.activeProfiles) {
-            if (!mine.contains(profile.getId())) {
-                allActive.put(profile.getId(), profile);
-            }
-        }
-        for (Profile profile : global.idleProfiles) {
-            if (!mine.contains(profile.getId())) {
-                allIdle.put(profile.getId(), profile);
-            }
-        }
+        global.activeProfiles.stream()
+                .filter(p -> !mine.contains(p.getId()))
+                .forEach(allActive::add);
+        global.idleProfiles.stream().filter(p -> !mine.contains(p.getId())).forEach(allIdle::add);
         // A file names an id for the other file's profile too, on any condition of that profile.
-        ids.stream()
-                .map(allIdle::remove)
-                .filter(Objects::nonNull)
-                .forEach(p -> allActive.put(p.getId(), p));
+        for (String id : ids) {
+            for (Iterator<Profile> idle = allIdle.iterator(); idle.hasNext(); ) {
+                Profile profile = idle.next();
+                if (id.equals(profile.getId())) {
+                    idle.remove();
+                    allActive.add(profile);
+                }
+            }
+        }
+        Set<String> activeIds = new LinkedHashSet<>();
+        allActive.forEach(p -> activeIds.add(p.getId()));
         List<SettingsCondition> conditions = new ArrayList<>(unknowns);
         global.unknowns.stream().filter(c -> !mine.contains(c.profile())).forEach(conditions::add);
-        conditions.removeIf(c -> allActive.containsKey(c.profile()));
+        conditions.removeIf(c -> activeIds.contains(c.profile()));
         List<Unread> allUnread = new ArrayList<>(unread);
         allUnread.addAll(global.unread);
         return new UserSettings(
                 localRepository != null ? localRepository : global.localRepository,
                 List.copyOf(allMirrors.values()),
                 allServers,
-                List.copyOf(allActive.values()),
+                List.copyOf(allActive),
                 List.copyOf(ids),
                 conditions,
                 allUnread,
-                List.copyOf(allIdle.values()),
+                List.copyOf(allIdle),
                 List.copyOf(allProxies.values()),
                 Stream.concat(
                                 profileOrder.stream(),

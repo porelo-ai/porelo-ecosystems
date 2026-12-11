@@ -1,0 +1,2 @@
+title: Read a workflow step with no shell set as pwsh on a Windows runner and leave it unread where an expression or a group chooses the runner, take no settings file from a second checkout at a ref of its own, never take a cd inside a function body or a condition nested on one line as surely run, keep both settings profiles of one id as Maven does, and refuse a vendor lookup with a blank user agent or by anything but https.
+type: fixed

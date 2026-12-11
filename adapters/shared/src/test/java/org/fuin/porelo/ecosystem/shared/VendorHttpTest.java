@@ -14,15 +14,20 @@ import java.net.Socket;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Harm prevented: a lookup hangs a first start, ignores the proxy, or says its credential. */
 class VendorHttpTest {
     private static final Duration SHORT = Duration.ofMillis(300);
+    // A loopback server of the test answers by http.
+    private static final Set<String> PLAIN = Set.of("http", "https");
 
     @ParameterizedTest
     @CsvSource({
@@ -104,7 +109,8 @@ class VendorHttpTest {
                                 }
                             });
             VendorHttp http =
-                    new VendorHttp("porelo-ecosystem-test", Map.of(), SHORT, Duration.ofSeconds(5));
+                    new VendorHttp(
+                            "porelo-ecosystem-test", Map.of(), SHORT, Duration.ofSeconds(5), PLAIN);
             URI uri = URI.create("http://127.0.0.1:" + server.getLocalPort() + "/");
 
             assertThatThrownBy(() -> http.text(uri))
@@ -136,7 +142,11 @@ class VendorHttpTest {
             URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/from");
 
             assertThat(
-                            new VendorHttp("porelo-ecosystem-test", Map.of(), LimitFactors.DEFAULT)
+                            new VendorHttp(
+                                            "porelo-ecosystem-test",
+                                            Map.of(),
+                                            LimitFactors.DEFAULT,
+                                            PLAIN)
                                     .text(uri))
                     .as("any server may answer with one")
                     .isEqualTo("here");
@@ -164,7 +174,8 @@ class VendorHttpTest {
                         new VendorHttp(
                                 "porelo-ecosystem-test",
                                 Map.of(),
-                                LimitFactors.parse("services=0.1"));
+                                LimitFactors.parse("services=0.1"),
+                                PLAIN);
                 URI uri = URI.create("http://127.0.0.1:" + server.getLocalPort() + "/");
                 long started = System.nanoTime();
 
@@ -203,7 +214,10 @@ class VendorHttpTest {
             long started = System.nanoTime();
             VendorHttp http =
                     new VendorHttp(
-                            "porelo-ecosystem-test", Map.of(), LimitFactors.parse("services=0.1"));
+                            "porelo-ecosystem-test",
+                            Map.of(),
+                            LimitFactors.parse("services=0.1"),
+                            PLAIN);
             URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
             java.util.concurrent.atomic.AtomicInteger answered =
                     new java.util.concurrent.atomic.AtomicInteger();
@@ -252,7 +266,7 @@ class VendorHttpTest {
         server.start();
         try {
             VendorHttp http =
-                    new VendorHttp("porelo-ecosystem-test", Map.of(), SHORT, Duration.ZERO);
+                    new VendorHttp("porelo-ecosystem-test", Map.of(), SHORT, Duration.ZERO, PLAIN);
             URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
 
             assertThatThrownBy(() -> http.text(uri))
@@ -261,5 +275,60 @@ class VendorHttpTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    /** Harm prevented: a vendor is asked by no one it can tell, and refuses or misreads it. */
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "\t"})
+    void aBlankAgentIsRefused(String agent) {
+        assertThatThrownBy(() -> new VendorHttp(agent, Map.of(), LimitFactors.DEFAULT))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void theAgentIsSentAsWhoAsks() throws IOException {
+        AtomicReference<String> sent = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext(
+                "/",
+                exchange -> {
+                    sent.set(exchange.getRequestHeaders().getFirst("User-Agent"));
+                    exchange.sendResponseHeaders(200, 1);
+                    exchange.getResponseBody().write(new byte[] {'x'});
+                    exchange.close();
+                });
+        server.start();
+        try {
+            URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
+
+            new VendorHttp("porelo-ecosystem-maven", Map.of(), LimitFactors.DEFAULT, PLAIN)
+                    .text(uri);
+
+            assertThat(sent.get()).as("the header").isEqualTo("porelo-ecosystem-maven");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /**
+     * Harm prevented: a vendor's answer is read from an address anyone on the way may answer for.
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "http://api.github.com/repos",
+                "ftp://repo.maven.apache.org/maven2/",
+                "file:///etc/hostname",
+                "https:relative",
+                "/repos",
+                "https:///repos"
+            })
+    void anAddressThatIsNoHttpsAddressIsNotAsked(String address) {
+        VendorHttp http = new VendorHttp("porelo-ecosystem-test", Map.of(), LimitFactors.DEFAULT);
+
+        assertThatThrownBy(() -> http.text(URI.create(address)))
+                .as("never asked: %s", address)
+                .isInstanceOf(IOException.class)
+                .hasMessage("an address that is no https address of a host");
     }
 }
