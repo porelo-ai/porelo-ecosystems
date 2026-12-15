@@ -32,6 +32,12 @@
             <version>${porelo-ecosystem-api.version}</version>
         </dependency>
         <dependency>
+            <!-- Released with porelo-ecosystem-api, from the same Core repository and version. -->
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire</artifactId>
+            <version>${porelo-ecosystem-api.version}</version>
+        </dependency>
+        <dependency>
             <groupId>org.apache.maven</groupId>
             <artifactId>maven-model-builder</artifactId>
             <version>${maven-model-builder.version}</version>
@@ -53,6 +59,11 @@
         <dependency>
             <groupId>org.assertj</groupId>
             <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

@@ -4,4 +4,4 @@ What every ecosystem adapter answers alike, in `org.fuin.porelo.ecosystem.shared
 
 The native executable and the `.deb` and `.rpm` of an adapter are configured once in [the adapters' parent](../pom.xml); an adapter sets its name, main class, its package's words and license, and keeps its control and copyright files under `src/deb`.
 
-It must never depend on a library that reaches a network on its own or decrypts a password: SnakeYAML for what a vendor answers, and the JDK's HTTP client alone.
+It must never depend on a library that reaches a network on its own or decrypts a password: SnakeYAML for what a vendor answers, and the JDK's HTTP client alone. Its main code reaches only its own Porelo package and those of `porelo-ecosystem-api` and `porelo-wire`, which its pom declares, as `PackageRelationsTest` holds.
