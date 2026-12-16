@@ -16,6 +16,8 @@ Comment: This executable is compiled whole from the program, the libraries
  .
   porelo-ecosystem-shared (GPL-3.0-or-later, the part every adapter shares)
   porelo-wire (Apache-2.0)
+  porelo-wire-adapter (Apache-2.0)
+  porelo-wire-varlink (Apache-2.0)
   porelo-ecosystem-api (Apache-2.0)
   maven-model-builder (Apache-2.0)
   maven-model (Apache-2.0)

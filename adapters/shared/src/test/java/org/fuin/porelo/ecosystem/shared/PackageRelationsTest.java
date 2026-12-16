@@ -7,6 +7,8 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -40,7 +42,7 @@ class PackageRelationsTest {
     private static final Map<String, String> ALLOWED =
             Map.of(
                     "porelo-ecosystem-api", "org.fuin.porelo.ecosystem.api",
-                    "porelo-wire", "org.fuin.porelo.wire..");
+                    "porelo-wire", "org.fuin.porelo.wire");
 
     @Test
     void usesOnlyThePackagesOfWhatItsPomDeclares() {
@@ -72,6 +74,44 @@ class PackageRelationsTest {
                 .hasMessageContaining(PlantedReach.class.getName());
     }
 
+    @Test
+    void aJarIsNamedByItsArtifactWhateverItsVersionCarries() {
+        assertThat(jarArtifact("jar:file:/m2/porelo-wire-varlink-0.5.1-SNAPSHOT.jar!/A.class"))
+                .isEqualTo("porelo-wire-varlink");
+        assertThat(jarArtifact("file:/work/target/classes/A.class")).isEmpty();
+    }
+
+    @Test
+    void aClassFromAnUndeclaredJarInAListedPackageBreaksTheRule() {
+        assertThatThrownBy(() -> rule().check(imported(PlantedSplitReach.class)))
+                .as("the rule with a listed package reached from an undeclared jar")
+                .hasMessageContaining(PlantedSplitReach.class.getName());
+    }
+
+    /**
+     * A class read from a Porelo jar the pom does not declare: one package can stand in several
+     * jars, so the package alone does not say which artifact a class needs.
+     */
+    private static final DescribedPredicate<JavaClass> FROM_AN_UNDECLARED_PORELO_JAR =
+            DescribedPredicate.describe(
+                    "come from a Porelo jar the pom does not declare",
+                    type ->
+                            type.getSource()
+                                    .map(source -> jarArtifact(source.getUri().toString()))
+                                    .filter(artifact -> artifact.startsWith("porelo-"))
+                                    .filter(artifact -> !ALLOWED.containsKey(artifact))
+                                    .isPresent());
+
+    /** The artifact id of the jar a {@code jar:} URI points into, or empty for a directory. */
+    static String jarArtifact(final String uri) {
+        final int entry = uri.indexOf("!/");
+        if (!uri.startsWith("jar:") || entry < 0) {
+            return "";
+        }
+        final String jar = uri.substring(uri.lastIndexOf('/', entry) + 1, entry);
+        return jar.replaceFirst("-\\d.*\\.jar$", "");
+    }
+
     private static ArchRule rule() {
         final List<String> allowed = new ArrayList<>(ALLOWED.values());
         allowed.add(OWN);
@@ -81,7 +121,8 @@ class PackageRelationsTest {
                 .should()
                 .dependOnClassesThat(
                         resideInAPackage("org.fuin.porelo..")
-                                .and(not(resideInAnyPackage(allowed.toArray(String[]::new)))))
+                                .and(not(resideInAnyPackage(allowed.toArray(String[]::new))))
+                                .or(FROM_AN_UNDECLARED_PORELO_JAR))
                 .because("a module uses only the Porelo packages of the modules its pom declares");
     }
 
