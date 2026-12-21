@@ -148,7 +148,7 @@ class JdkDownloadsTest {
             "1.0, https://github.com.evil.example/a.tgz, a host that only starts alike",
             "1.0, https://github.com:8443/a.tgz, another port",
             "1.0, 'https://github.com/a.tgz'';curl x;''', a quote that ends the line's string",
-            "'1.0;rm -rf /', https://github.com/a.tgz, a version with a command"
+            "'1.0;echo marker', https://github.com/a.tgz, a version with a command"
         })
         void anAnswerHoldingAnythingElseIsRefused(String version, String url, String what) {
             temurinAnswers(21, temurin(version, url, SHA256));
@@ -159,7 +159,7 @@ class JdkDownloadsTest {
         }
 
         @ParameterizedTest
-        @CsvSource({"abc", "'; rm -rf /'"})
+        @CsvSource({"abc", "'; echo marker'"})
         void aDigestThatIsNoHexDigestIsRefused(String digest) {
             temurinAnswers(21, temurin("21", "https://github.com/a.tgz", digest));
 

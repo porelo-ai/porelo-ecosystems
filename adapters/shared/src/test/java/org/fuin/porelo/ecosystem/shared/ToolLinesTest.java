@@ -15,7 +15,7 @@ class ToolLinesTest {
             new ToolDownload("21", "https://github.com/a.tgz", "a".repeat(64));
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "java;rm -rf /", "../etc", "a b", "java/bin", "Java", "-java"})
+    @ValueSource(strings = {"", "java;echo marker", "../etc", "a b", "java/bin", "Java", "-java"})
     void aNameThatIsNoPlainFolderNameIsRefused(String name) {
         assertThatThrownBy(() -> ToolLines.install(name, TOOL))
                 .as("'%s' would leave the folder under /opt, or the line", name)
