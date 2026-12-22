@@ -28,7 +28,7 @@ class GlobalSettingsAndProxiesTest extends DetectionCase {
         assertThat(proxy.note()).as("what it is").contains("proxy office");
         assertThat(proxy.origin()).isEqualTo(Finding.Origin.YOURS);
         assertThat(only("credential.office").value()).isEqualTo("office");
-        assertThat(detect().asMap().toString())
+        assertThat(detect().toString())
                 .as("neither the name nor the password travels")
                 .doesNotContain("hunter2")
                 .doesNotContain("<username>")

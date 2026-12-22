@@ -1,2 +1,2 @@
-title: The Maven adapter builds on Porelo's split wire modules, taking the adapter protocol from porelo-wire-adapter, and its copyright file names porelo-wire-adapter and porelo-wire-varlink, which its executable now compiles in.
+title: The Maven adapter serves Ecosystem 5.0 over HTTP on its Unix socket through Porelo's generated contracts, and its copyright file names porelo-wire-adapter and the porelo-contracts libraries its executable now compiles in.
 type: dependency_update

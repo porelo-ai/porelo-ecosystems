@@ -74,8 +74,9 @@ into a shared skill or this block, one that concerns only this machine into `.AG
 ## What this repository is
 
 The ecosystem adapters of Porelo, one Maven module per build tool: Maven first, then Gradle, npm, pip and Flutter. An
-adapter is a native executable of its own, found by Porelo at run time and spoken to over a varlink contract; Porelo
-names no build tool. What an adapter answers becomes a tools draft and a rules draft for the person to read.
+adapter is a native executable of its own, found by Porelo at run time and spoken to over a contract, by HTTP on a Unix
+socket; Porelo names no build tool. What an adapter answers becomes a tools draft and a rules draft for the person to
+read.
 
 - **An adapter never runs the project's code**: no build tool, no wrapper, no build script, no Maven core extension, no
   plugin of the project's. It reads files and the models built from them.
@@ -95,8 +96,9 @@ names no build tool. What an adapter answers becomes a tools draft and a rules d
 - **Every value names its file and line, and where that stands**: the person's own files, the checkout, or the machine.
   A credential is named by its id only; its plain value appears only in the reply of `offered-secret`, asked after the
   person confirmed that offer, and nowhere else.
-- **Porelo's contract comes from Core**, in `porelo`'s `ecosystems/api`. Logic that does not need it, such as what a pom
-  and the person's settings say about repository hosts, is built and tested without it.
+- **The contract comes from `porelo-contracts`, through Core's `ecosystems/api` in `porelo`**; no copy of it is held
+  here. Logic that does not need it, such as what a pom and the person's settings say about repository hosts, is built
+  and tested without it.
 - **Under `GPL-3.0-or-later`, and nothing goes to Maven Central.** An adapter is a native executable in a package of its own, found at run time over the contract; nothing builds against an artifact here.
 
 ## Work in this repository

@@ -33,7 +33,17 @@ SOCKET=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/porelo/porelod.sock
 mkdir -p "$(dirname "$RUN")"
 mkdir "$RUN"
 say() { echo "[$NAME] $*" | tee -a "$RUN/summary.txt"; }
-call() { varlinkctl call --timeout=300 "$SOCKET" "org.fuin.porelo.Tasks1.$1" "$2"; }
+# An error's body names it, so it goes where the caller looks for what failed.
+call() {
+    local answer status=0
+    answer=$(curl -sS --fail-with-body --noproxy '*' --max-time 300 --unix-socket "$SOCKET" \
+        -H 'Content-Type: application/json' --data-binary @- "http://localhost/Projects/$1" <<<"$2") || status=$?
+    if [ "$status" != 0 ]; then
+        printf '%s\n' "$answer" >&2
+        return "$status"
+    fi
+    printf '%s\n' "$answer"
+}
 PROJECT=""
 REPOSITORY=""
 CONFIRMED=""

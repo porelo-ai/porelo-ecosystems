@@ -39,7 +39,7 @@ class MavenEcosystemTest extends DetectionCase {
                                                 "contract",
                                                 "Ecosystem",
                                                 "version",
-                                                4,
+                                                "5.0",
                                                 "functions",
                                                 List.of(
                                                         "detect",

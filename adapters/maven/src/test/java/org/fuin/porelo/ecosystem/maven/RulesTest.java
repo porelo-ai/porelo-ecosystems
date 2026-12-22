@@ -8,7 +8,6 @@ import static org.fuin.porelo.ecosystem.maven.Fixture.repository;
 
 import java.io.IOException;
 import java.util.List;
-import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -35,7 +34,7 @@ class RulesTest extends DetectionCase {
         assertThat(credential.value()).as("by its id").isEqualTo("corp");
         assertThat(credential.origin()).isEqualTo(Finding.Origin.YOURS);
         assertThat(credential.file()).isEqualTo(".m2/settings.xml");
-        assertThat(detect().asMap().toString()).as("its value nowhere").doesNotContain("hunter2");
+        assertThat(detect().toString()).as("its value nowhere").doesNotContain("hunter2");
     }
 
     /** Harm prevented: a secret's value, or a hint at it, reaches the answer. */
@@ -67,7 +66,7 @@ class RulesTest extends DetectionCase {
                                 + "</server></servers></settings>");
 
         assertThat(only("credential.corp").value()).as("by its id").isEqualTo("corp");
-        assertThat(detect().asMap().toString())
+        assertThat(detect().toString())
                 .as("no secret's value, encrypted or not, no login, no header's name")
                 .doesNotContainIgnoringCase("s3cr3t");
     }
@@ -699,17 +698,5 @@ class RulesTest extends DetectionCase {
                                         .contains("egress.domains")
                                         .as("in the file Porelo writes")
                                         .contains("add it in porelo.yml"));
-    }
-
-    @Test
-    void aWholeAnswerCrossesTheWireUnchanged() throws IOException {
-        f.pom("pom.xml", project("child", repository("r", "https://r.example.org/")))
-                .pom(".mvn/extensions.xml", "<extensions/>");
-
-        Detection answer = detect();
-
-        assertThat(Detection.of(answer.asMap()))
-                .as("nothing the contract would refuse on the other side")
-                .isEqualTo(answer);
     }
 }

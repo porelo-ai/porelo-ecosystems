@@ -54,6 +54,8 @@ class NativeExecutableIT {
                                         + repository(
                                                 "r",
                                                 "https://r.example.org/${project.scm.url}/${project.name}")))
+                // An answer with something it can place nowhere, so that crosses the socket too.
+                .pom(".mvn/extensions.xml", "<extensions/>")
                 .settings(
                         """
                         <settings>
@@ -75,7 +77,8 @@ class NativeExecutableIT {
             assertThat(answered)
                     .as("the same answer as on the JVM, reflection and all")
                     .isEqualTo(new MavenEcosystem().detect(f.checkout, f.home));
-            assertThat(answered.asMap().toString()).doesNotContain("hunter2");
+            assertThat(answered.unplaced()).as("and what it places nowhere").isNotEmpty();
+            assertThat(answered.toString()).doesNotContain("hunter2");
         }
     }
 
@@ -100,7 +103,7 @@ class NativeExecutableIT {
                 .as("the describe Porelo reads, as the JVM build answers it")
                 .isEqualTo(
                         "{\"adapter\":\"maven\",\"services\":[{\"name\":\"build-tool\","
-                                + "\"contract\":\"Ecosystem\",\"version\":4,"
+                                + "\"contract\":\"Ecosystem\",\"version\":\"5.0\","
                                 + "\"functions\":[\"detect\",\"configure\",\"resolve\","
                                 + "\"offered-credentials\",\"offered-secret\"],"
                                 + "\"credentialKinds\":[\"basic\",\"header\"]}]}");
