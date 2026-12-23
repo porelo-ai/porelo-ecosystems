@@ -41,8 +41,11 @@ class PackageRelationsTest {
      */
     private static final Map<String, String> ALLOWED =
             Map.of(
+                    "porelo-contracts-http", "org.fuin.porelo.contracts.http",
                     "porelo-ecosystem-api", "org.fuin.porelo.ecosystem.api",
                     "porelo-ecosystem-shared", "org.fuin.porelo.ecosystem.shared",
+                    "porelo-forge-http", "org.fuin.porelo.forge.http",
+                    "porelo-telemetry", "org.fuin.porelo.telemetry",
                     "porelo-wire", "org.fuin.porelo.wire",
                     "porelo-wire-adapter", "org.fuin.porelo.wire.adapter");
 

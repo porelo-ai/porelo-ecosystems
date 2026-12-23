@@ -24,6 +24,12 @@
             <version>${porelo-ecosystem-api.version}</version>
         </dependency>
         <dependency>
+            <!-- What tells an observer of each request to a vendor; built on the JDK alone. -->
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-forge-http</artifactId>
+            <version>${porelo-forge-http.version}</version>
+        </dependency>
+        <dependency>
             <groupId>org.yaml</groupId>
             <artifactId>snakeyaml</artifactId>
             <version>${snakeyaml.version}</version>

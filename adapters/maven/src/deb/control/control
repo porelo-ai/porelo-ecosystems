@@ -10,4 +10,6 @@ Homepage: https://github.com/porelo-ai/porelo-ecosystems
 Description: Recognizes what a Maven checkout needs, for Porelo
  Installs one program as /usr/libexec/porelo/adapters/maven/adapter, where the
  porelo binary finds its adapters. It reads a checkout's poms and the person's
- Maven settings, runs no project code and opens no connection.
+ Maven settings, runs no project code, asks the vendors of the tools a project
+ needs for their versions, and sends its telemetry only to the collector Porelo
+ names.

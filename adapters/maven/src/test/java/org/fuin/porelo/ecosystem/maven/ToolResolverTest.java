@@ -23,7 +23,7 @@ class ToolResolverTest {
     private final List<Finding> asked = new ArrayList<>();
     private final ToolResolver resolver =
             new ToolResolver(
-                    uri -> {
+                    (route, uri) -> {
                         String answer = answers.get(uri.toString());
                         if (answer == null) {
                             throw new IOException("offline");

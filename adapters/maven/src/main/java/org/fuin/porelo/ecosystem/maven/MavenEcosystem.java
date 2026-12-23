@@ -1,6 +1,9 @@
 package org.fuin.porelo.ecosystem.maven;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -31,8 +34,11 @@ import org.fuin.porelo.ecosystem.shared.UnknownValue;
 import org.fuin.porelo.ecosystem.shared.Unplaced;
 import org.fuin.porelo.ecosystem.shared.VendorFetch;
 import org.fuin.porelo.ecosystem.shared.VendorHttp;
+import org.fuin.porelo.forge.http.HttpObserver;
+import org.fuin.porelo.telemetry.Telemetry;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.AdapterTelemetry;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -68,9 +74,14 @@ public final class MavenEcosystem implements Ecosystem {
      * its time limits stand at their defaults until Porelo hands on the factors.
      */
     public MavenEcosystem() {
+        this(HttpObserver.NONE);
+    }
+
+    /** The same adapter, whose observer is told of each request to a vendor. */
+    MavenEcosystem(HttpObserver observer) {
         this(
                 System::getenv,
-                (proxies, limits) -> new VendorHttp(PACKAGE, proxies, limits),
+                (proxies, limits) -> new VendorHttp(PACKAGE, proxies, limits, observer),
                 LimitFactors.DEFAULT);
     }
 
@@ -90,7 +101,28 @@ public final class MavenEcosystem implements Ecosystem {
      *     <line>} when Porelo hands on its factors
      */
     public static void main(String[] arguments) {
-        EcosystemMain.run(new MavenEcosystem(), arguments);
+        EcosystemMain.run(telemetry(), opened -> new MavenEcosystem(opened.observer()), arguments);
+    }
+
+    private static AdapterTelemetry<Telemetry> telemetry() {
+        return new AdapterTelemetry<>(
+                Telemetry.off(),
+                () -> Telemetry.service(PACKAGE, version(), System.getenv()),
+                // Porelo is the caller, so its trace is the parent and not only a link.
+                (opened, routes) -> opened.served(routes, true),
+                Telemetry::close);
+    }
+
+    /** The version of the package the adapter comes in. */
+    static String version() {
+        try (InputStream version = MavenEcosystem.class.getResourceAsStream("version.txt")) {
+            if (version == null) {
+                throw new IllegalStateException("the adapter is built without its version");
+            }
+            return new String(version.readAllBytes(), StandardCharsets.UTF_8).strip();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     @Override
@@ -171,7 +203,7 @@ public final class MavenEcosystem implements Ecosystem {
         } catch (ToolUnavailable e) {
             // Each tool then says this as why it was not found.
             fetch =
-                    uri -> {
+                    (route, uri) -> {
                         throw e;
                     };
         }

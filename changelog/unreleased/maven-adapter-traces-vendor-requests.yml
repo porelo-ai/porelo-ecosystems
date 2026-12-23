@@ -1,0 +1,2 @@
+title: The Maven adapter's calls and each request it sends to a vendor are part of the caller's trace, with the request's route, host, status, size and time and never a version, a group, a query or the proxy, and are measured by the same names; its package now says that it asks the vendors for versions.
+type: added

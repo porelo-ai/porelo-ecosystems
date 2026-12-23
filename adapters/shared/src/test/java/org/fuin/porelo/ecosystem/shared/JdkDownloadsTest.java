@@ -23,7 +23,10 @@ class JdkDownloadsTest {
     private final Map<String, String> answers = new HashMap<>();
     private final JdkDownloads tools =
             new JdkDownloads(
-                    uri -> {
+                    (route, uri) -> {
+                        assertThat(uri.getPath())
+                                .as("the route named for it")
+                                .matches(route.template().replaceAll("\\{[^}]+}", "[^/]+"));
                         String answer = answers.get(uri.toString());
                         if (answer == null) {
                             throw new IOException("no such answer: " + uri);

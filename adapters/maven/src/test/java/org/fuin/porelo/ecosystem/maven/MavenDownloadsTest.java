@@ -22,7 +22,13 @@ class MavenDownloadsTest {
     private final Map<String, String> answers = new HashMap<>();
     private final MavenDownloads tools =
             new MavenDownloads(
-                    uri -> {
+                    (route, uri) -> {
+                        assertThat(uri.getPath())
+                                .as("the route named for it")
+                                .matches(
+                                        route.template()
+                                                .replace("{repository}", ".+")
+                                                .replaceAll("\\{[^}]+}", "[^/]+"));
                         String answer = answers.get(uri.toString());
                         if (answer == null) {
                             throw new IOException("no such answer: " + uri);

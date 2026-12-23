@@ -25,6 +25,9 @@
          adapter without code build none of it. -->
     <properties>
         <porelo-ecosystem-api.version>0.5.1-SNAPSHOT</porelo-ecosystem-api.version>
+        <porelo-forge-http.version>0.1.0-SNAPSHOT</porelo-forge-http.version>
+        <porelo-telemetry.version>0.1.0-SNAPSHOT</porelo-telemetry.version>
+        <porelo-contracts.version>0.1.0-SNAPSHOT</porelo-contracts.version>
         <jdeb.version>1.14</jdeb.version>
         <!-- The build's run number: a snapshot's package is <version>~snapshot.<run>, below its release and above the
              run before, or apt and dnf would never offer a newer build. -->
@@ -120,6 +123,10 @@
                             <groupId>org.apache.maven.plugins</groupId>
                             <artifactId>maven-failsafe-plugin</artifactId>
                             <configuration>
+                                <environmentVariables>
+                                    <!-- A collector on the machine gets nothing of a test; the trace test names its own. -->
+                                    <OTEL_SDK_DISABLED>true</OTEL_SDK_DISABLED>
+                                </environmentVariables>
                                 <systemPropertyVariables>
                                     <test.native.executable>${project.build.directory}/${project.artifactId}</test.native.executable>
                                 </systemPropertyVariables>

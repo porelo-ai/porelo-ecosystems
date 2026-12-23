@@ -16,6 +16,7 @@ import org.codehaus.plexus.util.xml.pull.XmlPullParserException;
 import org.fuin.porelo.ecosystem.shared.ToolDownload;
 import org.fuin.porelo.ecosystem.shared.ToolUnavailable;
 import org.fuin.porelo.ecosystem.shared.VendorFetch;
+import org.fuin.porelo.forge.http.Route;
 
 /** Finds the newest stable Maven a build allows, from Central or the mirror that takes it. */
 final class MavenDownloads {
@@ -23,6 +24,15 @@ final class MavenDownloads {
     static final String CENTRAL = "https://repo.maven.apache.org/maven2/";
 
     private static final String DIST = "org/apache/maven/apache-maven/";
+
+    private static final Route VERSIONS =
+            new Route(
+                    "maven",
+                    "GET",
+                    "/{repository}/org/apache/maven/apache-maven/maven-metadata.xml");
+    private static final Route FILE =
+            new Route(
+                    "maven", "GET", "/{repository}/org/apache/maven/apache-maven/{version}/{file}");
 
     // A qualifier makes a pre-release, whatever the source calls it: 4.0.0-rc-7 is its "release".
     private static final Pattern STABLE = Pattern.compile("\\d+(\\.\\d+)*");
@@ -62,13 +72,14 @@ final class MavenDownloads {
                         .map(DefaultArtifactVersion::toString)
                         .orElseThrow(() -> new ToolUnavailable("no stable Maven meets " + asked));
         String archive = dist + version + "/apache-maven-" + version + "-bin.tar.gz";
-        String digest = fetch.answer(URI.create(archive + ".sha512")).strip().split("\\s+")[0];
+        String digest =
+                fetch.answer(FILE, URI.create(archive + ".sha512")).strip().split("\\s+")[0];
         String mirror = repository.equals(CENTRAL) ? "" : URI.create(repository).getHost();
         return new ToolDownload(version, archive, digest, mirror == null ? "" : mirror);
     }
 
     private List<String> versions(String dist) {
-        String metadata = fetch.answer(URI.create(dist + "maven-metadata.xml"));
+        String metadata = fetch.answer(VERSIONS, URI.create(dist + "maven-metadata.xml"));
         try {
             Xpp3Dom versioning = Xpp3DomBuilder.build(new StringReader(metadata));
             return Optional.ofNullable(versioning.getChild("versioning"))

@@ -22,6 +22,10 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.ecosystem.api.EcosystemProtocol;
+import org.fuin.porelo.forge.http.Http;
+import org.fuin.porelo.forge.http.HttpObserver;
+import org.fuin.porelo.forge.http.Observed;
+import org.fuin.porelo.forge.http.Route;
 import org.fuin.porelo.wire.LimitFactors;
 
 /**
@@ -42,6 +46,7 @@ public final class VendorHttp implements VendorFetch, AutoCloseable {
     private final HttpClient client;
     private final Duration perRequest;
     private final long deadline;
+    private final HttpObserver observer;
 
     /**
      * Connects as the person's own settings say.
@@ -50,16 +55,28 @@ public final class VendorHttp implements VendorFetch, AutoCloseable {
      * @param proxies The proxy variables passed in, by name; never read from the environment.
      * @param limits The factors Porelo passed; a request's and a call's limit follow {@code
      *     services}.
+     * @param observer Is told of each request.
      * @throws ToolUnavailable when a proxy variable cannot be read
      * @throws IllegalArgumentException when the agent is blank
      */
-    public VendorHttp(String agent, Map<String, String> proxies, LimitFactors limits) {
-        this(agent, proxies, limits, Set.of("https"));
+    public VendorHttp(
+            String agent, Map<String, String> proxies, LimitFactors limits, HttpObserver observer) {
+        this(agent, proxies, limits, Set.of("https"), observer);
     }
 
     VendorHttp(
-            String agent, Map<String, String> proxies, LimitFactors limits, Set<String> schemes) {
-        this(agent, proxies, limits.services(PER_REQUEST), limits.services(PER_CALL), schemes);
+            String agent,
+            Map<String, String> proxies,
+            LimitFactors limits,
+            Set<String> schemes,
+            HttpObserver observer) {
+        this(
+                agent,
+                proxies,
+                limits.services(PER_REQUEST),
+                limits.services(PER_CALL),
+                schemes,
+                observer);
     }
 
     // The schemes a URL may have: a vendor is asked by https only, a loopback server also by http.
@@ -68,13 +85,15 @@ public final class VendorHttp implements VendorFetch, AutoCloseable {
             Map<String, String> proxies,
             Duration perRequest,
             Duration perCall,
-            Set<String> schemes) {
+            Set<String> schemes,
+            HttpObserver observer) {
         if (agent.isBlank()) {
             throw new IllegalArgumentException("a vendor is told who asks");
         }
         this.agent = agent;
         this.schemes = Set.copyOf(schemes);
         this.perRequest = perRequest;
+        this.observer = observer;
         this.deadline = System.nanoTime() + perCall.toNanos();
         this.client =
                 HttpClient.newBuilder()
@@ -86,7 +105,7 @@ public final class VendorHttp implements VendorFetch, AutoCloseable {
 
     // The whole exchange counts, redirects and body too: the client's own timeout ends at headers.
     @Override
-    public String text(URI uri) throws IOException {
+    public String text(Route route, URI uri) throws IOException {
         if (uri.getScheme() == null
                 || !schemes.contains(uri.getScheme().toLowerCase(Locale.ROOT))
                 || uri.getHost() == null) {
@@ -96,33 +115,64 @@ public final class VendorHttp implements VendorFetch, AutoCloseable {
         if (left <= 0) {
             throw new IOException("the call's time is up");
         }
-        HttpRequest request =
-                HttpRequest.newBuilder(uri)
-                        .timeout(perRequest)
-                        .header("User-Agent", agent)
-                        .GET()
-                        .build();
+        try (Observed observed = Http.observe(observer, route, host(uri), port(uri))) {
+            Coming coming = new Coming();
+            try {
+                HttpResponse<byte[]> response = send(uri, observed.headers(), coming, left);
+                coming.tell(observed);
+                if (response.statusCode() != 200) {
+                    throw new IOException("status " + response.statusCode());
+                }
+                return new String(response.body(), StandardCharsets.UTF_8);
+            } catch (TimeoutException e) {
+                coming.tellFailed(observed, e);
+                throw new IOException("no answer in time", e);
+            } catch (ExecutionException e) {
+                coming.tellFailed(observed, e.getCause() == null ? e : e.getCause());
+                throw new IOException("no answer", e);
+            } catch (InterruptedException e) {
+                coming.tellFailed(observed, e);
+                Thread.currentThread().interrupt();
+                throw new IOException("interrupted", e);
+            } catch (RuntimeException e) {
+                coming.tellFailed(observed, e);
+                throw e;
+            }
+        }
+    }
+
+    private HttpResponse<byte[]> send(
+            URI uri, Map<String, String> headers, Coming coming, long nanos)
+            throws TimeoutException, ExecutionException, InterruptedException {
+        HttpRequest.Builder request =
+                HttpRequest.newBuilder(uri).timeout(perRequest).header("User-Agent", agent).GET();
+        headers.forEach(request::setHeader);
         CompletableFuture<HttpResponse<byte[]>> exchange =
                 client.sendAsync(
-                        request,
-                        HttpResponse.BodyHandlers.limiting(
-                                HttpResponse.BodyHandlers.ofByteArray(), MOST_BYTES));
+                        request.build(),
+                        coming.of(
+                                HttpResponse.BodyHandlers.limiting(
+                                        HttpResponse.BodyHandlers.ofByteArray(), MOST_BYTES)));
         try {
-            HttpResponse<byte[]> response = exchange.get(left, TimeUnit.NANOSECONDS);
-            if (response.statusCode() != 200) {
-                throw new IOException("status " + response.statusCode());
-            }
-            return new String(response.body(), StandardCharsets.UTF_8);
-        } catch (TimeoutException e) {
+            return exchange.get(nanos, TimeUnit.NANOSECONDS);
+        } finally {
+            // Ends what was given up; an exchange that is over stays as it is.
             exchange.cancel(true);
-            throw new IOException("no answer in time", e);
-        } catch (ExecutionException e) {
-            throw new IOException("no answer", e);
-        } catch (InterruptedException e) {
-            exchange.cancel(true);
-            Thread.currentThread().interrupt();
-            throw new IOException("interrupted", e);
         }
+    }
+
+    // As Http.send reports it: an IPv6 host stands in brackets only inside an address.
+    static String host(URI uri) {
+        String host = uri.getHost();
+        return host.startsWith("[") ? host.substring(1, host.length() - 1) : host;
+    }
+
+    // As Http.send reports it: -1 would say that there is none.
+    static int port(URI uri) {
+        if (uri.getPort() != -1) {
+            return uri.getPort();
+        }
+        return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
     }
 
     /** Ends what the call left open; the adapter's process may serve another. */

@@ -84,7 +84,8 @@ read.
   also on a checkout just cloned; its answer is untrusted input to Porelo, and the person's confirmation is the control.
   So it aims at the right answer: the hosts the real build would reach. What the build reads is input to the answer; no
   hostile checkout is hardened against, and a finding against an adapter is a wrong answer, never a security finding.
-- **An adapter reaches no network while it reads a checkout or the person's settings.** What the build would fetch is
+- **An adapter reaches no network while it reads a checkout or the person's settings**, but for the telemetry of its
+  calls, which goes to the collector Porelo names, by default on this machine. What the build would fetch is
   read from the person's local caches only; a value that sits in something not found there is named as unknown, with
   where it is set, never guessed.
 - **The one online step is when `project.yml` is made:** an adapter asks the vendors' sources once for the newest stable

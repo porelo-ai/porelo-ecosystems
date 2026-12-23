@@ -217,7 +217,13 @@
       "glob": "META-INF/services/org.slf4j.spi.SLF4JServiceProvider"
     },
     {
+      "glob": "io/opentelemetry/sdk/common/version.properties"
+    },
+    {
       "glob": "org/apache/maven/model/pom-4.0.0.xml"
+    },
+    {
+      "glob": "org/fuin/porelo/ecosystem/maven/version.txt"
     }
   ]
 }

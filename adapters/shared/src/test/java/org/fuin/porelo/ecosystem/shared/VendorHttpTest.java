@@ -16,6 +16,8 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import org.fuin.porelo.forge.http.HttpObserver;
+import org.fuin.porelo.forge.http.Route;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -25,6 +27,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /** Harm prevented: a lookup hangs a first start, ignores the proxy, or says its credential. */
 class VendorHttpTest {
+    private static final Route ROUTE = new Route("vendor", "GET", "/{file}");
     private static final Duration SHORT = Duration.ofMillis(300);
     // A loopback server of the test answers by http.
     private static final Set<String> PLAIN = Set.of("http", "https");
@@ -110,10 +113,15 @@ class VendorHttpTest {
                             });
             VendorHttp http =
                     new VendorHttp(
-                            "porelo-ecosystem-test", Map.of(), SHORT, Duration.ofSeconds(5), PLAIN);
+                            "porelo-ecosystem-test",
+                            Map.of(),
+                            SHORT,
+                            Duration.ofSeconds(5),
+                            PLAIN,
+                            HttpObserver.NONE);
             URI uri = URI.create("http://127.0.0.1:" + server.getLocalPort() + "/");
 
-            assertThatThrownBy(() -> http.text(uri))
+            assertThatThrownBy(() -> http.text(ROUTE, uri))
                     .as("headers alone do not end the wait")
                     .isInstanceOf(IOException.class);
         }
@@ -146,8 +154,9 @@ class VendorHttpTest {
                                             "porelo-ecosystem-test",
                                             Map.of(),
                                             LimitFactors.DEFAULT,
-                                            PLAIN)
-                                    .text(uri))
+                                            PLAIN,
+                                            HttpObserver.NONE)
+                                    .text(ROUTE, uri))
                     .as("any server may answer with one")
                     .isEqualTo("here");
         } finally {
@@ -175,11 +184,12 @@ class VendorHttpTest {
                                 "porelo-ecosystem-test",
                                 Map.of(),
                                 LimitFactors.parse("services=0.1"),
-                                PLAIN);
+                                PLAIN,
+                                HttpObserver.NONE);
                 URI uri = URI.create("http://127.0.0.1:" + server.getLocalPort() + "/");
                 long started = System.nanoTime();
 
-                assertThatThrownBy(() -> http.text(uri)).isInstanceOf(IOException.class);
+                assertThatThrownBy(() -> http.text(ROUTE, uri)).isInstanceOf(IOException.class);
                 assertThat(Duration.ofNanos(System.nanoTime() - started))
                         .as("a tenth of the 5 s a request may take, not all of them")
                         .isLessThan(Duration.ofSeconds(3));
@@ -217,7 +227,8 @@ class VendorHttpTest {
                             "porelo-ecosystem-test",
                             Map.of(),
                             LimitFactors.parse("services=0.1"),
-                            PLAIN);
+                            PLAIN,
+                            HttpObserver.NONE);
             URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
             java.util.concurrent.atomic.AtomicInteger answered =
                     new java.util.concurrent.atomic.AtomicInteger();
@@ -227,7 +238,7 @@ class VendorHttpTest {
             String ended = "";
             while (System.nanoTime() - started < Duration.ofSeconds(6).toNanos()) {
                 try {
-                    http.text(uri);
+                    http.text(ROUTE, uri);
                     answered.incrementAndGet();
                 } catch (IOException e) {
                     if ("the call's time is up".equals(e.getMessage())) {
@@ -266,10 +277,16 @@ class VendorHttpTest {
         server.start();
         try {
             VendorHttp http =
-                    new VendorHttp("porelo-ecosystem-test", Map.of(), SHORT, Duration.ZERO, PLAIN);
+                    new VendorHttp(
+                            "porelo-ecosystem-test",
+                            Map.of(),
+                            SHORT,
+                            Duration.ZERO,
+                            PLAIN,
+                            HttpObserver.NONE);
             URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
 
-            assertThatThrownBy(() -> http.text(uri))
+            assertThatThrownBy(() -> http.text(ROUTE, uri))
                     .as("no request starts past the call's limit")
                     .isInstanceOf(IOException.class);
         } finally {
@@ -281,7 +298,10 @@ class VendorHttpTest {
     @ParameterizedTest
     @ValueSource(strings = {"", " ", "\t"})
     void aBlankAgentIsRefused(String agent) {
-        assertThatThrownBy(() -> new VendorHttp(agent, Map.of(), LimitFactors.DEFAULT))
+        assertThatThrownBy(
+                        () ->
+                                new VendorHttp(
+                                        agent, Map.of(), LimitFactors.DEFAULT, HttpObserver.NONE))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -301,8 +321,13 @@ class VendorHttpTest {
         try {
             URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
 
-            new VendorHttp("porelo-ecosystem-maven", Map.of(), LimitFactors.DEFAULT, PLAIN)
-                    .text(uri);
+            new VendorHttp(
+                            "porelo-ecosystem-maven",
+                            Map.of(),
+                            LimitFactors.DEFAULT,
+                            PLAIN,
+                            HttpObserver.NONE)
+                    .text(ROUTE, uri);
 
             assertThat(sent.get()).as("the header").isEqualTo("porelo-ecosystem-maven");
         } finally {
@@ -324,9 +349,11 @@ class VendorHttpTest {
                 "https:///repos"
             })
     void anAddressThatIsNoHttpsAddressIsNotAsked(String address) {
-        VendorHttp http = new VendorHttp("porelo-ecosystem-test", Map.of(), LimitFactors.DEFAULT);
+        VendorHttp http =
+                new VendorHttp(
+                        "porelo-ecosystem-test", Map.of(), LimitFactors.DEFAULT, HttpObserver.NONE);
 
-        assertThatThrownBy(() -> http.text(URI.create(address)))
+        assertThatThrownBy(() -> http.text(ROUTE, URI.create(address)))
                 .as("never asked: %s", address)
                 .isInstanceOf(IOException.class)
                 .hasMessage("an address that is no https address of a host");

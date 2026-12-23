@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.fuin.porelo.forge.http.Route;
 import org.jspecify.annotations.Nullable;
 
 /** Finds the newest stable JDK of a major, from each JDK's own vendor. */
@@ -24,6 +25,11 @@ public final class JdkDownloads {
 
     // 1000 assets a release, as GitHub allows, under 2 KiB each: five stay under the 16 MiB bound.
     static final int RELEASES_PER_PAGE = 5;
+
+    private static final Route LATEST =
+            new Route("adoptium", "GET", "/v3/assets/latest/{feature_version}/{jvm_impl}");
+    private static final Route RELEASES =
+            new Route("github", "GET", "/repos/{owner}/{repo}/releases");
 
     private final VendorFetch fetch;
 
@@ -61,7 +67,7 @@ public final class JdkDownloads {
                                 + major
                                 + "/hotspot?architecture=x64&image_type=jdk&os=linux"
                                 + "&vendor=eclipse");
-        if (!(parse(uri) instanceof List<?> rows) || rows.isEmpty()) {
+        if (!(parse(LATEST, uri) instanceof List<?> rows) || rows.isEmpty()) {
             throw new ToolUnavailable("Temurin names no JDK " + major);
         }
         Map<?, ?> row = map(rows.get(0));
@@ -102,7 +108,7 @@ public final class JdkDownloads {
                                 + RELEASES_PER_PAGE
                                 + "&page="
                                 + page);
-        if (!(parse(uri) instanceof List<?> releases)) {
+        if (!(parse(RELEASES, uri) instanceof List<?> releases)) {
             throw new ToolUnavailable("GitHub answered no list of GraalVM's releases");
         }
         return releases;
@@ -144,13 +150,15 @@ public final class JdkDownloads {
         if (beside.isPresent()) {
             String url = text(beside.get().get("browser_download_url"));
             if (url.startsWith("https://github.com/")) {
-                return fetch.answer(address(url)).strip().split("\\s+")[0];
+                return fetch.answer(VendorJson.GITHUB_DOWNLOAD, address(url))
+                        .strip()
+                        .split("\\s+")[0];
             }
         }
         throw new ToolUnavailable("GraalVM's release names no digest");
     }
 
-    private @Nullable Object parse(URI uri) {
-        return VendorJson.parse(fetch, uri);
+    private @Nullable Object parse(Route route, URI uri) {
+        return VendorJson.parse(fetch, route, uri);
     }
 }

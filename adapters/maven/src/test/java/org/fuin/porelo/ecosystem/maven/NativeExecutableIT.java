@@ -177,6 +177,12 @@ class NativeExecutableIT {
         }
     }
 
+    /** Harm prevented: the installed adapter is ended before its last spans went out. */
+    @Test
+    void theExecutablesCallsArePartOfTheCallersTrace() throws IOException {
+        TracedResolve.isPartOfTheCallersTrace(executable(), root, checkout());
+    }
+
     /**
      * Harm prevented: the installed adapter passes the person's proxy by, or loses the project's
      * tools when it cannot reach a vendor.

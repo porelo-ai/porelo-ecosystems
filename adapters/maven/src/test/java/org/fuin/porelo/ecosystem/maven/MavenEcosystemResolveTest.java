@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.VendorHttp;
+import org.fuin.porelo.forge.http.HttpObserver;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 
@@ -38,7 +39,7 @@ class MavenEcosystemResolveTest {
                         name -> null,
                         (proxies, limits) -> {
                             handed.add(limits);
-                            return uri -> {
+                            return (route, uri) -> {
                                 throw new IOException("offline");
                             };
                         },
@@ -68,7 +69,7 @@ class MavenEcosystemResolveTest {
                         environment::get,
                         (given, limits) -> {
                             handed.add(given);
-                            return uri -> {
+                            return (route, uri) -> {
                                 throw new IOException("offline");
                             };
                         },
@@ -89,7 +90,11 @@ class MavenEcosystemResolveTest {
                 new MavenEcosystem(
                                 environment::get,
                                 (proxies, limits) ->
-                                        new VendorHttp("porelo-ecosystem-maven", proxies, limits),
+                                        new VendorHttp(
+                                                "porelo-ecosystem-maven",
+                                                proxies,
+                                                limits,
+                                                HttpObserver.NONE),
                                 LimitFactors.DEFAULT)
                         .resolve(NOWHERE, NOWHERE, ASKED);
 

@@ -17,8 +17,8 @@
         <adapter.packages.skip>false</adapter.packages.skip>
         <adapter.mainClass>org.fuin.porelo.ecosystem.maven.MavenEcosystem</adapter.mainClass>
         <adapter.summary>Recognizes what a Maven checkout needs, for Porelo</adapter.summary>
-        <adapter.description>Installs one program as /usr/libexec/porelo/adapters/maven/adapter, where the porelo binary finds its adapters. It reads a checkout's poms and the person's Maven settings, runs no project code and opens no connection.</adapter.description>
-        <adapter.license>GPL-3.0-or-later AND Apache-2.0 AND EPL-2.0 AND BSD-3-Clause AND MIT AND BSD-2-Clause AND xpp AND GPL-2.0-only WITH Classpath-exception-2.0</adapter.license>
+        <adapter.description>Installs one program as /usr/libexec/porelo/adapters/maven/adapter, where the porelo binary finds its adapters. It reads a checkout's poms and the person's Maven settings, runs no project code, asks the vendors of the tools a project needs for their versions, and sends its telemetry only to the collector Porelo names.</adapter.description>
+        <adapter.license>GPL-3.0-or-later AND LGPL-3.0-or-later AND Apache-2.0 AND EPL-2.0 AND BSD-3-Clause AND MIT AND BSD-2-Clause AND xpp AND GPL-2.0-only WITH Classpath-exception-2.0</adapter.license>
     </properties>
     <dependencies>
         <dependency>
@@ -49,6 +49,24 @@
             <version>${maven-model-builder.version}</version>
         </dependency>
         <dependency>
+            <!-- What tells an observer of each request to a vendor; built on the JDK alone. -->
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-forge-http</artifactId>
+            <version>${porelo-forge-http.version}</version>
+        </dependency>
+        <dependency>
+            <!-- Sends the traces and measures of the adapter's calls to the collector Porelo names. -->
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-telemetry</artifactId>
+            <version>${porelo-telemetry.version}</version>
+        </dependency>
+        <dependency>
+            <!-- Its routes are what the telemetry stands around. -->
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-http</artifactId>
+            <version>${porelo-contracts.version}</version>
+        </dependency>
+        <dependency>
             <groupId>org.yaml</groupId>
             <artifactId>snakeyaml</artifactId>
             <version>${snakeyaml.version}</version>
@@ -74,6 +92,16 @@
         </dependency>
     </dependencies>
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- The package's version, which the adapter's traces name. -->
+            <resource>
+                <directory>src/main/filtered</directory>
+                <filtering>true</filtering>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

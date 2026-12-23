@@ -5,6 +5,7 @@ import java.net.URISyntaxException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.forge.http.Route;
 import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -13,13 +14,17 @@ import org.yaml.snakeyaml.error.YAMLException;
 
 /** A vendor's JSON answer, read only as far as it is shaped as measured. */
 final class VendorJson {
+    /** A file of a release on GitHub, whose digest stands beside the archive. */
+    static final Route GITHUB_DOWNLOAD =
+            new Route("github-download", "GET", "/{owner}/{repo}/releases/download/{tag}/{file}");
+
     private static final String SHA256 = "sha256:";
 
     private VendorJson() {}
 
-    static @Nullable Object parse(VendorFetch fetch, URI uri) {
+    static @Nullable Object parse(VendorFetch fetch, Route route, URI uri) {
         try {
-            return new Yaml(new SafeConstructor(answerOptions())).load(fetch.answer(uri));
+            return new Yaml(new SafeConstructor(answerOptions())).load(fetch.answer(route, uri));
         } catch (YAMLException e) {
             throw new ToolUnavailable(uri.getHost() + " answered no JSON");
         }

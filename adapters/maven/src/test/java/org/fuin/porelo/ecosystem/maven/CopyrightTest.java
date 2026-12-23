@@ -72,6 +72,7 @@ class CopyrightTest {
                 .startsWith("License: ")
                 .contains(
                         "GPL-3.0-or-later",
+                        " LGPL-3.0-or-later",
                         "Apache-2.0",
                         "EPL-2.0",
                         "BSD-3-Clause",

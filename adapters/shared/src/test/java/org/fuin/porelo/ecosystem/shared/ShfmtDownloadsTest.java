@@ -31,7 +31,10 @@ class ShfmtDownloadsTest {
     private final List<String> asked = new ArrayList<>();
     private final ShfmtDownloads tools =
             new ShfmtDownloads(
-                    uri -> {
+                    (route, uri) -> {
+                        assertThat(uri.getPath())
+                                .as("the route named for it")
+                                .matches(route.template().replaceAll("\\{[^}]+}", "[^/]+"));
                         asked.add(uri.toString());
                         String answer = answers.get(uri.toString());
                         if (answer == null) {
