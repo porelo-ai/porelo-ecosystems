@@ -1,0 +1,10 @@
+{
+  "resources": [
+    {
+      "glob": "io/opentelemetry/sdk/common/version.properties"
+    },
+    {
+      "glob": "org/fuin/porelo/ecosystem/npm/version.txt"
+    }
+  ]
+}

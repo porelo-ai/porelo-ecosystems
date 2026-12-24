@@ -10,7 +10,8 @@ contract. Porelo names no build tool itself. The contract is described in
 |---|---|
 | Maven | Built: a native executable, packaged as `porelo-ecosystem-maven` (`.deb` and `.rpm`) |
 | pip | Built: a native executable, packaged as `porelo-ecosystem-pip` (`.deb` and `.rpm`) |
-| Gradle, npm, Flutter | Not begun |
+| npm | Built: a native executable, packaged as `porelo-ecosystem-npm` (`.deb` and `.rpm`) |
+| Gradle, Flutter | Not begun |
 
 ## The steps
 
@@ -72,6 +73,19 @@ It reads `pyproject.toml`, `uv.toml`, `setup.cfg`, the requirements files, `.pyt
 
 tox, nox, Poetry, PDM and pipenv are named, not installed. An index that needs a login is named where the task's tool
 cannot be given one yet.
+
+## What the npm adapter reads and answers
+
+It reads `package.json`, the version files, the workflows' `setup-node`, the lockfile and the registries' settings, the
+checkout's, the person's and the machine's. It answers:
+
+- Node, npm, pnpm, Yarn or nub in one exact version each, and a compiler where a package builds a native addon;
+- the registries and the hosts packages come from, with the names of their credentials, never a value;
+- for a task, the `.npmrc` that reaches the declared registries through Porelo's broker, with the scopes each serves, which
+  stand in `project.yml` under `extensions.npm.scopes`.
+
+A package whose install script may download from a host of its own, which no file names, gets a note. So does a registry
+that needs a token where the task's tool cannot be given one yet.
 
 ## Where Porelo looks for adapters
 

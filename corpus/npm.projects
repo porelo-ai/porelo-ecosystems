@@ -1,0 +1,20 @@
+# name url reference-Node commit: what npm.conf judges; a run reads one line as its arguments.
+# axios runs its browser tests in `test`: CORPUS_TESTS="npm run test:vitest:unit" takes those in Node alone.
+# nest's own guide installs so: CORPUS_INSTALL="npm --loglevel http ci --legacy-peer-deps".
+# better-sqlite3 compiles by a script of its own: CORPUS_INSTALL="npm --loglevel http install && npm run build-release".
+zustand https://github.com/pmndrs/zustand.git 26 599b8d2
+express https://github.com/expressjs/express.git 26 43fca52
+zod https://github.com/colinhacks/zod.git 24 43ef188
+axios https://github.com/axios/axios.git 26 c044b62
+chalk https://github.com/chalk/chalk.git 26 96a79b9
+lodash https://github.com/lodash/lodash.git 24 2b5e6f7
+better-sqlite3 https://github.com/WiseLibs/better-sqlite3.git 24 e6f92bf
+beachball https://github.com/microsoft/beachball.git 22 ea7cef8
+azure-functions-nodejs-library https://github.com/Azure/azure-functions-nodejs-library.git 24 8f1a6cf
+nest https://github.com/nestjs/nest.git 26 ae947f4
+eslint https://github.com/eslint/eslint.git 26 a317552
+# Held back while the adapter was built: they judge it and never shape it.
+# mocha's `test` also lints and runs browsers: CORPUS_TESTS="npm run test-node" takes those in Node alone.
+webpack-cli https://github.com/webpack/webpack-cli.git 26 ab24d11
+prettier https://github.com/prettier/prettier.git 26 7daf52e
+mocha https://github.com/mochajs/mocha.git 26 2276e75

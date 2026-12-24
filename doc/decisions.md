@@ -80,6 +80,12 @@ What stays out of the answer, each named here because no fixture shows it:
 - **An index ending in `/simple` is declared one folder up,** since many package managers keep the files beside the index, where the broker must reach them too.
 - **TOML is read with `tomlj`,** whose version stands once for every adapter. After an array holding a date it refuses the next line, and the file is then named as one that cannot be read.
 
+## The npm answer follows what the tools really do
+
+- **The workflows decide Node where no file pins it.** `engines` is often far too wide, so the newest version the project's own workflows set up, within `engines`, comes before it.
+- **The package manager is laid into the image from its archive in the registry,** checked against its digest, so nothing is fetched by corepack in a task. Only managers in a fixed table are installed, since a bare name in the registry may belong to somebody else: `nub` is not `@nubjs/nub`.
+- **Which scopes a registry serves is kept in `project.yml`,** under `extensions.npm.scopes`: without it the `.npmrc` of a task cannot say which registry a scope belongs to.
+
 ## A project's tools are fetched by URL and digest
 
 A distribution's packages decide a tool's version, and a pom asking Maven 3.9 then meets 3.8.7. So what a project asks is installed in the exact version, found once when `porelo.yml` is made and written there as ordinary `image.run` lines and `image.env` values, which are the person's from then on.

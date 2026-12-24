@@ -230,7 +230,7 @@ def egress_domains(text):
 domains = egress_domains(read("porelo.yml"))
 stub = {"example.com", "example.net", "api.anthropic.com"}
 asked = set(re.findall(r"query\[[A-Z]+\] (\S+)", read("dnsmasq.log")))
-print("refused: " + (", ".join(sorted(h for h in asked if h not in domains and h not in stub and "." in h)) or "none"))
+print("refused: " + (", ".join(sorted(h for h in asked if not any(h == d or h.endswith("." + d) for d in domains) and h not in stub and "." in h)) or "none"))
 print("firewall stopped: %d" % len([l for l in read("events.jsonl").splitlines() if l.strip()]))
 log = "".join(open(f, errors="replace").read() for f in glob.glob(os.path.join(run, "build-*.log")))
 fetched = set(re.findall(sys.argv[2], log))

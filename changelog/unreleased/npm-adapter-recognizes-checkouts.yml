@@ -1,0 +1,2 @@
+title: The npm adapter, a `.deb` and an `.rpm` of its own, recognizes a checkout built with npm, pnpm, Yarn or nub and answers the Node and package manager it needs, a compiler for native addons, and the registries and hosts its installation reaches.
+type: added

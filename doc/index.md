@@ -10,7 +10,7 @@ it out yourself.
 - **What it cannot tell, it says.** A value your files alone do not settle is marked unknown, with where it is set,
   so you fill it in.
 - **You never call it yourself.** Porelo asks it when a project file is made.
-- **One adapter per build tool.** There is one each for Maven and pip.
+- **One adapter per build tool.** There is one each for Maven, npm and pip.
 
 ## What you need them for
 
@@ -46,7 +46,7 @@ sudo apt install porelo-ecosystem-maven     # Debian, Ubuntu
 sudo dnf install porelo-ecosystem-maven     # Fedora
 ```
 
-In place of `maven`: `pip`.
+In place of `maven`: `npm`, `pip`.
 
 To see that Porelo finds it, list the adapters it found:
 
