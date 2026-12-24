@@ -155,6 +155,36 @@ class WhatACheckoutReachesTest {
                 .containsExactly("files.example.org pubspec.yaml:7");
     }
 
+    @Test
+    void aServerForSqliteAtTheReleasesIsRedirectedAsTheyAre() throws IOException {
+        f.file(
+                "pubspec.yaml",
+                pubspec("^3.4.0")
+                        + SQLITE_HOOK
+                        + "url_pattern: https://github.com/some/copy/$RELEASE_TAG/$FILENAME\n");
+
+        assertThat(sqliteHosts("sqlite3", "3.9.0"))
+                .as("both, at the setting's line")
+                .containsExactly(
+                        "github.com pubspec.yaml:7",
+                        "release-assets.githubusercontent.com pubspec.yaml:7");
+    }
+
+    @Test
+    void aServerForSqliteThatCannotBeReadIsNoted() throws IOException {
+        f.file("pubspec.yaml", pubspec("^3.4.0") + SQLITE_HOOK + "url_pattern: files/$FILENAME\n");
+
+        assertThat(sqliteHosts("sqlite3", "3.9.0")).as("no host is guessed").isEmpty();
+        assertThat(f.detect().unplaced())
+                .as("the setting, at its line")
+                .singleElement()
+                .satisfies(
+                        one ->
+                                assertThat(one.file() + ":" + one.line() + " " + one.note())
+                                        .startsWith("pubspec.yaml:7")
+                                        .contains("sqlite3", "names no host"));
+    }
+
     private List<String> sqliteHosts(String name, String version) throws IOException {
         f.file(
                 "pubspec.lock",
