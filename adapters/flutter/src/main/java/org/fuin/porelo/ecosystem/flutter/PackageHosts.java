@@ -29,6 +29,9 @@ final class PackageHosts {
     private static final String PUB = "pub.dev";
     // Its name before, which pub reads as the one above.
     private static final String PUB_BEFORE = "pub.dartlang.org";
+    // The second is where the first redirects a release's files.
+    private static final List<String> RELEASES =
+            List.of("github.com", "release-assets.githubusercontent.com");
     private static final Pattern NAME =
             Pattern.compile("[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+");
     // Git's short form of an ssh address, which is no URL.
@@ -66,7 +69,7 @@ final class PackageHosts {
                 git(dependency, git, places.of(one.file(), YamlText.line(git)));
             }
         }
-        lock(member.directory().resolve("pubspec.lock"));
+        lock(member);
     }
 
     // Written alone or as the url among others.
@@ -74,7 +77,8 @@ final class PackageHosts {
         return source instanceof ScalarNode ? source : YamlText.get(source, "url");
     }
 
-    private void lock(Path file) {
+    private void lock(Packages.Member member) {
+        Path file = member.directory().resolve("pubspec.lock");
         if (BoundedFile.unreadable(file, BoundedFile.LOCK)) {
             unplaced.add(new Unplaced("not read: too large or not readable", places.of(file, 1)));
         }
@@ -84,7 +88,14 @@ final class PackageHosts {
         }
         try {
             Node packages = YamlText.get(YamlText.parse(text.get()).root(), "packages");
-            YamlText.entries(packages).forEach((name, locked) -> locked(file, name, locked));
+            YamlText.entries(packages)
+                    .forEach(
+                            (name, locked) -> {
+                                locked(file, name, locked);
+                                if (SqliteDownload.PACKAGE.equals(name.getValue())) {
+                                    sqlite(file, locked, member);
+                                }
+                            });
         } catch (IOException e) {
             unplaced.add(new Unplaced("not read: " + e.getMessage(), places.of(file, 1)));
         }
@@ -100,6 +111,34 @@ final class PackageHosts {
             git(name.getValue(), url, at);
         } else {
             hosted(name.getValue(), url, at);
+        }
+    }
+
+    private void sqlite(Path file, Node locked, Packages.Member member) {
+        Node version = YamlText.get(locked, "version");
+        if (version == null
+                || !SqliteDownload.happens(YamlText.scalar(version), member.content())) {
+            return;
+        }
+        String note = "the package sqlite3 downloads its library from it when the app is built";
+        Node server = SqliteDownload.server(member.content());
+        if (server == null) {
+            Place at = places.of(file, YamlText.line(version));
+            RELEASES.forEach(host -> add(host, at, note));
+            return;
+        }
+        Place at = places.of(member.pubspec(), YamlText.line(server));
+        String host =
+                Optional.ofNullable(YamlText.scalar(server))
+                        .flatMap(HostUrl::parse)
+                        .map(HostUrl::host)
+                        .orElse(null);
+        if (host == null) {
+            notUnderstood(SqliteDownload.PACKAGE, at);
+        } else if (RELEASES.contains(host)) {
+            RELEASES.forEach(one -> add(one, at, note));
+        } else {
+            add(host, at, note);
         }
     }
 

@@ -6,15 +6,19 @@ import static org.fuin.porelo.ecosystem.flutter.Fixture.pubspec;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** Harm prevented: a build is stopped at a host nobody named, or a token stands in a draft. */
 class WhatACheckoutReachesTest {
     private static final String TOKEN = "invented-token-of-a-test";
+    private static final String SQLITE_HOOK = "hooks:\n  user_defines:\n    sqlite3:\n      ";
 
     @TempDir Path root;
     private Fixture f;
@@ -101,6 +105,74 @@ class WhatACheckoutReachesTest {
                         "host.git.example.org",
                         "host.pub.example.org");
         assertThat(f.find("host.pub.example.org").line()).as("its line").isEqualTo(16);
+    }
+
+    @Test
+    void theReleasesSqliteDownloadsFromAreNamedFromItsVersionThreeOn() throws IOException {
+        f.file("pubspec.yaml", pubspec("^3.4.0"));
+        assertThat(sqliteHosts("sqlite3_web", "3.0.0")).as("without it").isEmpty();
+        assertThat(sqliteHosts("sqlite3", "2.9.4")).as("before it had a build hook").isEmpty();
+
+        assertThat(sqliteHosts("sqlite3", "3.0.0"))
+                .as("where its hook downloads the library, and where that is redirected")
+                .containsExactly(
+                        "github.com pubspec.lock:8",
+                        "release-assets.githubusercontent.com pubspec.lock:8");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            textBlock =
+                    """
+                    source: system                             | 0
+                    source: process                            | 0
+                    source: executable                         | 0
+                    source: source                             | 0
+                    source: {linux: system, default: sqlite3}  | 0
+                    source: {macos: sqlite3, default: system}  | 0
+                    source: {linux: sqlite3, default: system}  | 2
+                    source: {macos: system}                    | 2
+                    source: sqlcipher                          | 2
+                    """)
+    void sqliteTakenFromElsewhereOnLinuxDownloadsNothing(String source, int hosts)
+            throws IOException {
+        f.file("pubspec.yaml", pubspec("^3.4.0") + SQLITE_HOOK + source + "\n");
+
+        assertThat(sqliteHosts("sqlite3", "3.9.0")).as("hosts with %s", source).hasSize(hosts);
+    }
+
+    @Test
+    void theServerNamedForSqliteTakesThePlaceOfTheReleases() throws IOException {
+        f.file(
+                "pubspec.yaml",
+                pubspec("^3.4.0")
+                        + SQLITE_HOOK
+                        + "url_pattern: \"https://files.example.org/$RELEASE_TAG/$FILENAME\"\n");
+
+        assertThat(sqliteHosts("sqlite3", "3.9.0"))
+                .as("the project's own server, at its line")
+                .containsExactly("files.example.org pubspec.yaml:7");
+    }
+
+    private List<String> sqliteHosts(String name, String version) throws IOException {
+        f.file(
+                "pubspec.lock",
+                """
+                packages:
+                  %1$s:
+                    dependency: "direct main"
+                    description:
+                      name: %1$s
+                      url: "https://pub.dev"
+                    source: hosted
+                    version: "%2$s"
+                """
+                        .formatted(name, version));
+        return f.detect().findings().stream()
+                .filter(one -> one.key().startsWith("host.") && !one.value().equals("pub.dev"))
+                .map(one -> one.value() + " " + one.file() + ":" + one.line())
+                .toList();
     }
 
     @Test
