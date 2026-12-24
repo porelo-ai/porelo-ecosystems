@@ -177,6 +177,12 @@ class NativeExecutableIT {
         }
     }
 
+    /** Harm prevented: a real fault of the installed adapter is lost among lines without one. */
+    @Test
+    void theExecutableWritesNoErrorOutputWhenNothingIsWrong() throws IOException {
+        QuietDetect.writesNoErrorOutput(executable(), root);
+    }
+
     /** Harm prevented: the installed adapter is ended before its last spans went out. */
     @Test
     void theExecutablesCallsArePartOfTheCallersTrace() throws IOException {

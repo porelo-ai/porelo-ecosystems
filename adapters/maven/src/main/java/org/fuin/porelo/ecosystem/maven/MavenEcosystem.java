@@ -101,6 +101,8 @@ public final class MavenEcosystem implements Ecosystem {
      *     <line>} when Porelo hands on its factors
      */
     public static void main(String[] arguments) {
+        // A library brings SLF4J without a logger, which is no fault; its errors still show.
+        System.setProperty("slf4j.internal.verbosity", "ERROR");
         EcosystemMain.run(telemetry(), opened -> new MavenEcosystem(opened.observer()), arguments);
     }
 

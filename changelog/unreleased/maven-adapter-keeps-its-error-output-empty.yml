@@ -1,0 +1,2 @@
+title: The Maven adapter no longer writes SLF4J's lines about a missing logger to its error output at its first call, so what stands there is a real fault.
+type: fixed

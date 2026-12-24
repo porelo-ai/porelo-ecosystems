@@ -22,7 +22,7 @@ class TheCallersTraceTest {
         Fixture f = new Fixture(root);
         f.pom("pom.xml", project("child", properties("maven.compiler.release", "25")));
 
-        TracedResolve.isPartOfTheCallersTrace(launcher(), root, f);
+        TracedResolve.isPartOfTheCallersTrace(launcher(root), root, f);
     }
 
     @Test
@@ -31,7 +31,7 @@ class TheCallersTraceTest {
     }
 
     // The adapter's main as a process of its own, as the executable is, on the JVM of the test.
-    private Path launcher() throws IOException {
+    static Path launcher(Path root) throws IOException {
         Path dir = Files.createDirectories(root.resolve("adapters").resolve(MavenEcosystem.NAME));
         Path arguments =
                 Files.writeString(
