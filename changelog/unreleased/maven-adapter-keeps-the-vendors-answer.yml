@@ -1,0 +1,2 @@
+title: When a vendor refuses a request of the Maven adapter, the tool's note in the draft says the host, the status, the vendor's own message and how long it asked to wait; when none answers, it says why, and never anything of a proxy setting.
+type: fixed

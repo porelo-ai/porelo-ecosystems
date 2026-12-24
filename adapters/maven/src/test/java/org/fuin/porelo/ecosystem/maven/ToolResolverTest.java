@@ -3,11 +3,15 @@ package org.fuin.porelo.ecosystem.maven;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.shared.ToolUnavailable;
+import org.fuin.porelo.ecosystem.shared.VendorFetch;
+import org.fuin.porelo.forge.http.Route;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -81,6 +85,35 @@ class ToolResolverTest {
                 .filteredOn(f -> f.key().equals(key))
                 .hasSize(1);
         return all.stream().filter(f -> f.key().equals(key)).findFirst().orElseThrow();
+    }
+
+    /** Harm prevented: the draft hides that the vendor only asked to wait. */
+    @Test
+    void theNoteOfAToolNotFoundSaysWhatTheVendorAnswered() {
+        asked.add(finding("package.openjdk-21-jdk-headless", "openjdk-21-jdk-headless", false));
+        asked.add(finding("java.version", "21", false));
+        String said = "api.adoptium.net answered 429: too many; asked to wait 30 s";
+        VendorFetch refusing =
+                new VendorFetch() {
+                    @Override
+                    public String text(Route route, URI uri) {
+                        throw new AssertionError("asked by answer alone");
+                    }
+
+                    @Override
+                    public String answer(Route route, URI uri) {
+                        throw new ToolUnavailable(said);
+                    }
+                };
+
+        assertThat(
+                        only(
+                                        new ToolResolver(refusing).resolve(asked),
+                                        "package.openjdk-21-jdk-headless")
+                                .note())
+                .as("the vendor's words, after what Detect said")
+                .contains("what Detect said")
+                .endsWith(said);
     }
 
     @Test

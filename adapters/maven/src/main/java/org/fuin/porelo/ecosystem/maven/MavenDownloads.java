@@ -91,7 +91,7 @@ final class MavenDownloads {
                     .filter(java.util.Objects::nonNull)
                     .toList();
         } catch (XmlPullParserException | IOException e) {
-            throw new ToolUnavailable("Maven's list of versions could not be read");
+            throw new ToolUnavailable("Maven's list of versions could not be read", e);
         }
     }
 

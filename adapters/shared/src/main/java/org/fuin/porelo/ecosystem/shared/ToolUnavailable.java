@@ -9,10 +9,21 @@ public final class ToolUnavailable extends RuntimeException {
     /**
      * Says why.
      *
-     * @param why why, naming no value a vendor answered
+     * @param why why; of a vendor's answer only its bounded error text
      */
     public ToolUnavailable(String why) {
         this(why, false);
+    }
+
+    /**
+     * Says why, keeping what it came from.
+     *
+     * @param why why; of a vendor's answer only its bounded error text
+     * @param cause what failed
+     */
+    public ToolUnavailable(String why, Throwable cause) {
+        super(why, cause);
+        this.openJdk = false;
     }
 
     ToolUnavailable(String why, boolean openJdk) {

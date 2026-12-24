@@ -26,7 +26,19 @@ final class VendorJson {
         try {
             return new Yaml(new SafeConstructor(answerOptions())).load(fetch.answer(route, uri));
         } catch (YAMLException e) {
-            throw new ToolUnavailable(uri.getHost() + " answered no JSON");
+            throw new ToolUnavailable(uri.getHost() + " answered no JSON", e);
+        }
+    }
+
+    /** A JSON object's names and values, or none when the text is no such object. */
+    static Map<?, ?> object(String text) {
+        try {
+            return new Yaml(new SafeConstructor(answerOptions())).load(text)
+                            instanceof Map<?, ?> map
+                    ? map
+                    : Map.of();
+        } catch (YAMLException e) {
+            return Map.of();
         }
     }
 

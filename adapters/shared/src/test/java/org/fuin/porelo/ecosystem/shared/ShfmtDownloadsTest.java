@@ -157,9 +157,9 @@ class ShfmtDownloadsTest {
     @Test
     void aVendorThatDoesNotAnswerLeavesItUnavailable() {
         assertThatThrownBy(() -> tools.shfmt("3.12.0"))
-                .as("offline reads as unknown, and the failure names only the host")
+                .as("offline reads as unknown, and the failure says who was asked and why")
                 .isInstanceOf(ToolUnavailable.class)
-                .hasMessageNotContaining("no such answer");
+                .hasMessageStartingWith("api.github.com did not answer: no such answer");
     }
 
     @ParameterizedTest

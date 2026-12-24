@@ -119,7 +119,7 @@ class JdkDownloadsTest {
             assertThatThrownBy(() -> tools.temurin(21))
                     .as("offline reads as unknown, never as a crash")
                     .isInstanceOf(ToolUnavailable.class)
-                    .hasMessageNotContaining("no such answer");
+                    .hasMessageStartingWith("api.adoptium.net did not answer: no such answer");
         }
 
         @Test

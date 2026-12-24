@@ -6,11 +6,14 @@ import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.SocketAddress;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -21,6 +24,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
 import org.fuin.porelo.ecosystem.api.EcosystemProtocol;
 import org.fuin.porelo.forge.http.Http;
 import org.fuin.porelo.forge.http.HttpObserver;
@@ -41,12 +45,16 @@ public final class VendorHttp implements VendorFetch, AutoCloseable {
     /** The most an answer may hold. */
     public static final int MOST_BYTES = 16 * 1024 * 1024;
 
+    private static final List<String> PROXY_NAMES =
+            List.of("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy");
+
     private final String agent;
     private final Set<String> schemes;
     private final HttpClient client;
     private final Duration perRequest;
     private final long deadline;
     private final HttpObserver observer;
+    private final List<Pattern> ofTheProxy;
 
     /**
      * Connects as the person's own settings say.
@@ -94,6 +102,7 @@ public final class VendorHttp implements VendorFetch, AutoCloseable {
         this.schemes = Set.copyOf(schemes);
         this.perRequest = perRequest;
         this.observer = observer;
+        this.ofTheProxy = ofTheProxy(proxies);
         this.deadline = System.nanoTime() + perCall.toNanos();
         this.client =
                 HttpClient.newBuilder()
@@ -121,15 +130,23 @@ public final class VendorHttp implements VendorFetch, AutoCloseable {
                 HttpResponse<byte[]> response = send(uri, observed.headers(), coming, left);
                 coming.tell(observed);
                 if (response.statusCode() != 200) {
-                    throw new IOException("status " + response.statusCode());
+                    String answering = response.uri().getHost();
+                    throw VendorRefused.of(
+                            answering == null ? host(uri) : answering,
+                            response.statusCode(),
+                            response.headers(),
+                            response.body(),
+                            Instant.now(),
+                            this::namesTheProxy);
                 }
                 return new String(response.body(), StandardCharsets.UTF_8);
             } catch (TimeoutException e) {
                 coming.tellFailed(observed, e);
                 throw new IOException("no answer in time", e);
             } catch (ExecutionException e) {
-                coming.tellFailed(observed, e.getCause() == null ? e : e.getCause());
-                throw new IOException("no answer", e);
+                Throwable cause = e.getCause() == null ? e : e.getCause();
+                coming.tellFailed(observed, cause);
+                throw new IOException(kind(cause), cause);
             } catch (InterruptedException e) {
                 coming.tellFailed(observed, e);
                 Thread.currentThread().interrupt();
@@ -139,6 +156,55 @@ public final class VendorHttp implements VendorFetch, AutoCloseable {
                 throw e;
             }
         }
+    }
+
+    private String kind(Throwable failure) {
+        String kind = failure.getClass().getSimpleName();
+        String message = VendorRefused.shown(String.valueOf(failure.getMessage()));
+        return failure.getMessage() == null || message.isEmpty() || namesTheProxy(message)
+                ? kind
+                : kind + ": " + message;
+    }
+
+    // Porelo refuses a whole answer that repeats a proxy setting, and a password can stand in it.
+    private boolean namesTheProxy(String text) {
+        return ofTheProxy.stream().anyMatch(part -> part.matcher(text).find());
+    }
+
+    private static List<Pattern> ofTheProxy(Map<String, String> proxies) {
+        List<String> parts = new ArrayList<>();
+        for (String name : PROXY_NAMES) {
+            String written = proxies.get(name);
+            if (written == null || written.isBlank()) {
+                continue;
+            }
+            String address = written.strip().replaceFirst("^[^:/]*://", "");
+            int at = address.lastIndexOf('@');
+            if (at >= 0) {
+                String user = address.substring(0, at);
+                parts.add(user);
+                parts.addAll(List.of(user.split(":", 2)));
+                try {
+                    parts.addAll(
+                            List.of(URLDecoder.decode(user, StandardCharsets.UTF_8).split(":", 2)));
+                } catch (IllegalArgumentException e) {
+                    // What does not decode is looked for as written only.
+                }
+            }
+            parts.add(address.substring(at + 1).replaceFirst("(:\\d+)?(/.*)?$", ""));
+        }
+        // As a word of its own: a password of one letter stands in every other one.
+        return parts.stream()
+                .filter(part -> !part.isBlank())
+                .distinct()
+                .map(
+                        part ->
+                                Pattern.compile(
+                                        "(?<![A-Za-z0-9])"
+                                                + Pattern.quote(part)
+                                                + "(?![A-Za-z0-9])",
+                                        Pattern.CASE_INSENSITIVE))
+                .toList();
     }
 
     private HttpResponse<byte[]> send(
@@ -224,7 +290,7 @@ public final class VendorHttp implements VendorFetch, AutoCloseable {
      * @throws ToolUnavailable when it cannot be read, without saying what it holds
      */
     static Optional<InetSocketAddress> proxy(Map<String, String> proxies) {
-        for (String name : List.of("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy")) {
+        for (String name : PROXY_NAMES) {
             String written = proxies.get(name);
             if (written != null && !written.isBlank()) {
                 URI uri = readable(name, written);

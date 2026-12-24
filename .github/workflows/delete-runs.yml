@@ -73,11 +73,11 @@ jobs:
                   gone=0
                   kept=0
                   while IFS=$'\t' read -r id day status name; do
-                      if gh api -X DELETE "/repos/$GITHUB_REPOSITORY/actions/runs/$id" >/dev/null 2>&1; then
+                      if said=$(gh api -X DELETE "/repos/$GITHUB_REPOSITORY/actions/runs/$id" 2>&1 >/dev/null </dev/null); then
                           gone=$((gone + 1))
                       else
                           kept=$((kept + 1))
-                          echo "::warning::could not delete run $id from $day ($status, $name)"
+                          echo "::warning::could not delete run $id from $day ($status, $name): $(tr -s '\r\n' '  ' <<<"$said")"
                       fi
                   done < doomed.tsv
 

@@ -166,7 +166,7 @@ class VendorHttpObservedTest {
         int port = answers(404, "none".getBytes(US_ASCII));
 
         assertThatThrownBy(() -> http(Map.of(), LONG).text(ROUTE, asked(port)))
-                .hasMessage("status 404");
+                .hasMessage("127.0.0.1 answered 404");
 
         assertThat(told)
                 .containsExactly(begin(port), "answered 404 {}", "sent 0", "ended 4", "close");
@@ -200,7 +200,7 @@ class VendorHttpObservedTest {
         CountDownLatch done = new CountDownLatch(0);
         try (ServerSocket raw = raw(done)) {
             assertThatThrownBy(() -> http(Map.of(), LONG).text(ROUTE, asked(raw.getLocalPort())))
-                    .hasMessage("no answer");
+                    .hasMessageStartingWith("IOException");
 
             assertThat(told)
                     .containsExactly(
@@ -239,7 +239,7 @@ class VendorHttpObservedTest {
         int port = answers(200, new byte[VendorHttp.MOST_BYTES + 1]);
 
         assertThatThrownBy(() -> http(Map.of(), LONG).text(ROUTE, asked(port)))
-                .hasMessage("no answer");
+                .hasMessageStartingWith("IOException");
 
         assertThat(told).as("one end and one close").hasSize(6);
         assertThat(told.get(1)).as("the status it began with").isEqualTo("answered 200 {}");

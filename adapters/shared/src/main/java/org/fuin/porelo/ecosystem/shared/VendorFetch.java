@@ -12,12 +12,13 @@ public interface VendorFetch {
      * @param route what is asked, without what this one request names
      * @param uri the address
      * @return its text
-     * @throws IOException when it does not answer as it should
+     * @throws IOException when it does not answer as it should; its message goes into a draft, so
+     *     it holds nothing of a proxy setting
      */
     String text(Route route, URI uri) throws IOException;
 
     /**
-     * Reads an address, a failure saying only the host.
+     * Reads an address, a failure saying the host and what came of it.
      *
      * @param route what is asked, without what this one request names
      * @param uri the address
@@ -28,8 +29,12 @@ public interface VendorFetch {
         try {
             return text(route, uri);
         } catch (IOException e) {
-            // The message of a failure can name anything, so only the host is said.
-            throw new ToolUnavailable(uri.getHost() + " did not answer as it should");
+            String why = e.getMessage();
+            throw new ToolUnavailable(
+                    e instanceof VendorRefused && why != null
+                            ? why
+                            : uri.getHost() + " did not answer" + (why == null ? "" : ": " + why),
+                    e);
         }
     }
 }
