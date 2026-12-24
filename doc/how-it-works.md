@@ -12,7 +12,7 @@ contract. Porelo names no build tool itself. The contract is described in
 | pip | Built: a native executable, packaged as `porelo-ecosystem-pip` (`.deb` and `.rpm`) |
 | npm | Built: a native executable, packaged as `porelo-ecosystem-npm` (`.deb` and `.rpm`) |
 | Flutter | Built: a native executable, packaged as `porelo-ecosystem-flutter` (`.deb` and `.rpm`) |
-| Gradle | Not begun |
+| Gradle | Built: a native executable, packaged as `porelo-ecosystem-gradle` (`.deb` and `.rpm`) |
 
 ## The steps
 
@@ -99,6 +99,18 @@ hosts alone. It answers:
 
 The Android SDK is named, not installed, since its license is the person's to accept. So is a package host that needs a
 token, which a task cannot be given yet.
+
+## What the Gradle adapter reads and answers
+
+It reads the wrapper's properties, the version catalog, the properties files, every build script as text and the person's
+init scripts, and runs none of them: a literal counts, and what code computes is unknown, with its line. It answers:
+
+- Gradle, laid where its wrapper looks for it, the JDK that runs it and every other JDK a toolchain names;
+- the repositories' hosts and those they redirect to, with the names of their credentials, never a value;
+- the memory the build is given;
+- for a task, the init script that reaches the declared repositories through Porelo's broker.
+
+A JDK whose version the build computes is fetched by Gradle itself in the task, which the answer says.
 
 ## Where Porelo looks for adapters
 

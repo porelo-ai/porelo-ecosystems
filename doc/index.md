@@ -10,7 +10,7 @@ it out yourself.
 - **What it cannot tell, it says.** A value your files alone do not settle is marked unknown, with where it is set,
   so you fill it in.
 - **You never call it yourself.** Porelo asks it when a project file is made.
-- **One adapter per build tool.** There is one each for Maven, npm, pip and Flutter.
+- **One adapter per build tool.** There is one each for Maven, Gradle, npm, pip and Flutter.
 
 ## What you need them for
 
@@ -33,7 +33,7 @@ With the Maven adapter installed, Porelo does it when you first start a task in 
 4. You read it and say yes. Only then is it written; from then on the file is yours to change.
 5. The agent's build works in the task from its first start.
 
-For a build tool without an adapter, such as Gradle today, you write those lines into `project.yml` by hand.
+For a build tool without an adapter, you write those lines into `project.yml` by hand.
 
 In detail: [How it works](how-it-works.md).
 
@@ -46,7 +46,7 @@ sudo apt install porelo-ecosystem-maven     # Debian, Ubuntu
 sudo dnf install porelo-ecosystem-maven     # Fedora
 ```
 
-In place of `maven`: `npm`, `pip`, `flutter`.
+In place of `maven`: `gradle`, `npm`, `pip`, `flutter`.
 
 To see that Porelo finds it, list the adapters it found:
 

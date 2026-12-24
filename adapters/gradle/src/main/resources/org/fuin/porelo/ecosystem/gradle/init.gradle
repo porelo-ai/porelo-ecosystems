@@ -1,0 +1,61 @@
+// Written by Porelo for this task: each repository named here is reached at the address beside it.
+// Where that is Porelo's broker, the broker adds the credential, so none stands here.
+def porelo = [
+/* repositories */
+]
+
+def digest = { URI address ->
+    def port = address.port < 0 ? '' : ':' + address.port
+    def plain = (address.scheme + '://' + address.host + port).toLowerCase(Locale.ROOT) +
+        (address.rawPath ?: '').replaceAll('/+$', '')
+    java.security.MessageDigest.getInstance('SHA-256').digest(plain.getBytes('UTF-8')).encodeHex().toString().substring(0, 8)
+}
+
+// A task lacks the person's properties, and Gradle refuses credentials without a value.
+def fill = { repository ->
+    if (!repository.hasProperty('credentials')) {
+        return
+    }
+    try {
+        repository.credentials {
+            username = username ?: 'none'
+            password = password ?: 'none'
+        }
+    } catch (IllegalStateException | IllegalArgumentException | ClassCastException other) {
+        // Credentials of another type, which the build set itself.
+        logger.info('porelo: {} keeps its credentials: {}', repository.name, other.message)
+    }
+}
+
+def point = { repositories ->
+    repositories.all { repository ->
+        def address = repository.hasProperty('url') ? repository.url : null
+        if (address?.host == null) {
+            return
+        }
+        def declared = porelo.find { name, given -> name.endsWith('-' + digest(address)) }
+        if (declared == null) {
+            return
+        }
+        repository.url = declared.value
+        fill(repository)
+        if (repository.hasProperty('allowInsecureProtocol')) {
+            repository.allowInsecureProtocol = true
+        }
+    }
+}
+
+if (gradle.metaClass.respondsTo(gradle, 'beforeSettings', Closure)) {
+    gradle.beforeSettings { settings ->
+        point(settings.buildscript.repositories)
+        point(settings.pluginManagement.repositories)
+        if (settings.hasProperty('dependencyResolutionManagement')) {
+            point(settings.dependencyResolutionManagement.repositories)
+        }
+    }
+}
+
+allprojects {
+    point(buildscript.repositories)
+    point(repositories)
+}

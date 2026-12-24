@@ -92,6 +92,13 @@ What stays out of the answer, each named here because no fixture shows it:
 - **The newest stable release every package allows is taken,** with the version and the SHA-256 of the vendor's own index of releases.
 - **The Android SDK is named and not installed,** since its license is the person's to accept.
 
+## The Gradle answer is read from the scripts' text
+
+- **No script is run, so only a literal counts,** or a name the catalog or a properties file resolves. Gradle has no model without running the scripts; what code computes is unknown, with its line.
+- **Gradle is laid where its wrapper looks for it,** checked against the digest, so the wrapper downloads nothing in a task and the hosts it would ask are not opened.
+- **Beside a `pom.xml` the Maven adapter's JDK stays `JAVA_HOME`,** and Gradle's own JDK is named by `GRADLE_OPTS`, so both builds run in one task.
+- **One exception to the rule on JDKs open to Java4Shell:** where a build computes its toolchain and asks foojay's resolver, Gradle fetches that JDK itself in the task, unchecked by the adapter and also against that rule. The answer says so and names the hosts, since the build would fail without them.
+
 ## A project's tools are fetched by URL and digest
 
 A distribution's packages decide a tool's version, and a pom asking Maven 3.9 then meets 3.8.7. So what a project asks is installed in the exact version, found once when `porelo.yml` is made and written there as ordinary `image.run` lines and `image.env` values, which are the person's from then on.

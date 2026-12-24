@@ -1,0 +1,2 @@
+title: The Gradle adapter, a package of its own, recognizes the JDKs, Gradle, repository hosts, memory and credential names a Gradle checkout needs, lays the wrapper's Gradle into a task's image, and points a task's repositories at the broker.
+type: added

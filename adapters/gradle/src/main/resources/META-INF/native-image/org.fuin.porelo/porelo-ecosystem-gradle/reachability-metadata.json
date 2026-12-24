@@ -1,0 +1,27 @@
+{
+  "reflection": [
+    {
+      "type": "java.lang.Boolean",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "getBoolean",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "glob": "io/opentelemetry/sdk/common/version.properties"
+    },
+    {
+      "glob": "org/fuin/porelo/ecosystem/gradle/init.gradle"
+    },
+    {
+      "glob": "org/fuin/porelo/ecosystem/gradle/version.txt"
+    }
+  ]
+}

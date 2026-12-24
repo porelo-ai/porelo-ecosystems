@@ -1,0 +1,15 @@
+Package: porelo-ecosystem-gradle
+Version: [[package.version]]
+Section: utils
+Priority: optional
+Architecture: amd64
+# The executable links both, and jdeb does not read it to find out; check-linkage holds these floors to it.
+Depends: porelo, libc6 (>= [[package.glibc.floor]]), zlib1g (>= 1:[[package.zlib.floor]])
+Maintainer: Michael Schnell <michael@fuin.org>
+Homepage: https://github.com/porelo-ai/porelo-ecosystems
+Description: Recognizes what a Gradle checkout needs, for Porelo
+ Installs one program as /usr/libexec/porelo/adapters/gradle/adapter, where the
+ porelo binary finds its adapters. It reads a checkout's build scripts and the
+ person's Gradle files, runs no project code, asks the vendors of the tools a
+ project needs for their versions, and sends its telemetry only to the collector
+ Porelo names.
