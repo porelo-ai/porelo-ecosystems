@@ -1,0 +1,2 @@
+title: The Maven adapter names what a profile left off in a parent pom would need, in the person's local repository or in the checkout, as it does for the checkout's own poms.
+type: fixed

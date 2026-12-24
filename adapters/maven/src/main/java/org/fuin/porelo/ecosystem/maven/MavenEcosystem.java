@@ -158,8 +158,8 @@ public final class MavenEcosystem implements Ecosystem {
                     RepositoryHosts.read(
                             directory,
                             home,
-                            (model, places) -> {
-                                needs.read(model, places);
+                            (model, parentsLeftOff, places) -> {
+                                needs.read(model, parentsLeftOff, places);
                                 containers.read(model, places);
                                 toolchains.read(model, places);
                             });

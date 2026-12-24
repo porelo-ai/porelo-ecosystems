@@ -1,11 +1,14 @@
 package org.fuin.porelo.ecosystem.maven;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.fuin.porelo.ecosystem.maven.Fixture.parent;
 import static org.fuin.porelo.ecosystem.maven.Fixture.project;
 
 import java.io.IOException;
 import java.util.List;
 import org.fuin.porelo.ecosystem.api.Detection;
+import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.Unplaced;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -177,5 +180,182 @@ class ProfilesLeftOffTest extends DetectionCase {
                 .isEqualTo(graal + " " + "c".repeat(64));
         assertThat(only("graalvm.version").line()).as("the native build is answered").isPositive();
         assertThat(detection.unplaced()).as("nothing is left out").isEmpty();
+    }
+
+    private static String script(String id, String activation, String executable) {
+        return """
+                  <profile>
+                    <id>%s</id>%s
+                    <build><plugins><plugin>
+                      <groupId>org.codehaus.mojo</groupId>
+                      <artifactId>exec-maven-plugin</artifactId>
+                      <configuration><executable>%s</executable></configuration>
+                    </plugin></plugins></build>
+                  </profile>
+                """
+                .formatted(id, activation, executable);
+    }
+
+    private static String profiles(String... profiles) {
+        return "  <profiles>\n" + String.join("", profiles) + "  </profiles>\n";
+    }
+
+    @Test
+    void aProfileAParentInTheLocalRepositoryLeavesOffIsNamed() throws IOException {
+        String xml =
+                project(
+                        "above",
+                        NATIVE_PROFILE.replace(
+                                "</profiles>",
+                                script("dist", "", "${project.basedir}/build-tree.sh")
+                                        + "</profiles>"));
+        f.localPom("org.example", "above", "1", xml)
+                .pom("pom.xml", project("child", parent("above", "")));
+
+        List<Unplaced> unplaced = detect().unplaced();
+
+        assertThat(unplaced).as("each profile once").hasSize(2);
+        assertThat(unplaced)
+                .as("the parent's own file, on the person's machine")
+                .allSatisfy(
+                        u ->
+                                assertThat(u.file())
+                                        .contains(".m2/repository")
+                                        .endsWith("above-1.pom"));
+        assertThat(unplaced.get(0).line()).as("the plugin's line there").isEqualTo(lineOf(xml));
+        assertThat(unplaced.get(0).note())
+                .as("which profile, how it is turned on, what it needs")
+                .contains("profile native")
+                .contains("-Pnative")
+                .contains("GraalVM")
+                .contains("gcc")
+                .contains("zlib1g-dev");
+        assertThat(unplaced.get(1).note())
+                .as("the profile and what it runs")
+                .contains("profile dist")
+                .contains("-Pdist")
+                .contains("build-tree.sh");
+    }
+
+    @Test
+    void aProfileOfACheckoutParentNoModuleListReachesIsNamedOnce() throws IOException {
+        f.pom("build/pom.xml", project("above", NATIVE_PROFILE))
+                .pom(
+                        "pom.xml",
+                        project(
+                                "child",
+                                parent("above", "build/pom.xml")
+                                        + "<modules><module>one</module></modules>"))
+                .pom("one/pom.xml", project("one", parent("above", "../build/pom.xml")));
+
+        assertThat(detect().unplaced())
+                .as("two poms with one parent give one note, in the parent's file")
+                .singleElement()
+                .satisfies(
+                        u -> {
+                            assertThat(u.file()).isEqualTo("build/pom.xml");
+                            assertThat(u.note()).contains("profile native");
+                        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"activeByDefault", "-Pnative", "-Dgo"})
+    void aParentsProfileTheBuildRunsIsAnsweredAndNotNamed(String how) throws IOException {
+        String activation =
+                switch (how) {
+                    case "activeByDefault" ->
+                            "<activation><activeByDefault>true</activeByDefault></activation>";
+                    case "-Dgo" -> "<activation><property><name>go</name></property></activation>";
+                    default -> "";
+                };
+        f.localPom(
+                        "org.example",
+                        "above",
+                        "1",
+                        project(
+                                "above",
+                                NATIVE_PROFILE.replace(
+                                        "<id>native</id>", "<id>native</id>" + activation)))
+                .pom("pom.xml", project("child", parent("above", "")));
+        if (how.startsWith("-")) {
+            f.pom(".mvn/maven.config", how + "\n");
+        }
+
+        Detection detection = detect();
+
+        assertThat(detection.findings())
+                .as("its tools are answered")
+                .extracting(Finding::key)
+                .contains("graalvm.version");
+        assertThat(detection.unplaced())
+                .as("nothing is left out")
+                .noneMatch(u -> u.note().contains("profile native"));
+    }
+
+    @Test
+    void aParentsProfileTheMachineTurnsOnIsNotSaidToNeedTheCommand() throws IOException {
+        f.localPom(
+                        "org.example",
+                        "above",
+                        "1",
+                        project(
+                                "above",
+                                NATIVE_PROFILE.replace(
+                                        "<id>native</id>",
+                                        "<id>native</id><activation><os><family>unix</family></os>"
+                                                + "</activation>")))
+                .pom("pom.xml", project("child", parent("above", "")));
+
+        assertThat(detect().unplaced())
+                .as("the build may turn it on by itself")
+                .singleElement()
+                .satisfies(
+                        u ->
+                                assertThat(u.note())
+                                        .contains("active only under a condition on")
+                                        .doesNotContain("-Pnative"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "${tool}",
+                "${project.basedir}/x",
+                "${project.build.directory}/x",
+                "${project.artifactId}-${project.version}"
+            })
+    void whatTheBuildRunsAlreadyIsNotNamedAgainForAParentsProfile(String executable)
+            throws IOException {
+        String runs =
+                """
+                  <build><plugins><plugin>
+                    <groupId>org.codehaus.mojo</groupId>
+                    <artifactId>exec-maven-plugin</artifactId>
+                    <configuration><executable>EXECUTABLE</executable></configuration>
+                  </plugin></plugins></build>
+                """
+                        .replace("EXECUTABLE", executable);
+        f.localPom(
+                        "org.example",
+                        "above",
+                        "1",
+                        project(
+                                "above",
+                                "<properties><tool>make</tool></properties>"
+                                        + runs
+                                        + profiles(
+                                                script("same", "", executable),
+                                                script("other", "", "${nowhere}/x${tool}"))))
+                .pom("pom.xml", project("child", parent("above", "")));
+
+        assertThat(detect().unplaced())
+                .filteredOn(u -> u.note().contains("profile "))
+                .as("only the program the build does not run, filled in as far as it can be")
+                .singleElement()
+                .satisfies(
+                        u ->
+                                assertThat(u.note())
+                                        .contains("profile other")
+                                        .contains("runs xmake,"));
     }
 }

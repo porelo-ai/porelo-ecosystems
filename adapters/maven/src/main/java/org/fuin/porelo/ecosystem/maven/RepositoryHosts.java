@@ -12,7 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
 import org.apache.maven.model.BuildBase;
 import org.apache.maven.model.Extension;
 import org.apache.maven.model.InputLocation;
@@ -42,7 +42,7 @@ public final class RepositoryHosts {
 
     private final Places places;
     private final UserSettings settings;
-    private final BiConsumer<Model, Places> reader;
+    private final ModelReader reader;
     private final Path settingsFile;
     private final Set<RepositoryHost> hosts = new LinkedHashSet<>();
     private final Set<UnknownValue> unknowns = new LinkedHashSet<>();
@@ -60,7 +60,7 @@ public final class RepositoryHosts {
             UserSettings settings,
             List<Path> roots,
             MavenOptions options,
-            BiConsumer<Model, Places> reader) {
+            ModelReader reader) {
         this.places = places;
         this.reader = reader;
         this.settings = settings;
@@ -83,11 +83,11 @@ public final class RepositoryHosts {
      * @throws NotAMavenCheckoutException when the checkout holds no {@code pom.xml}
      */
     public static RepositoryHostsAnswer read(Path checkout, Path home) throws IOException {
-        return read(checkout, home, (model, places) -> {});
+        return read(checkout, home, (model, parentsLeftOff, places) -> {});
     }
 
     /** Reads a checkout, handing each pom's effective model to what else needs it. */
-    static RepositoryHostsAnswer read(Path checkout, Path home, BiConsumer<Model, Places> reader)
+    static RepositoryHostsAnswer read(Path checkout, Path home, ModelReader reader)
             throws IOException {
         SettingsFiles files = SettingsFiles.of(checkout, home);
         Places places = files.places();
@@ -242,7 +242,7 @@ public final class RepositoryHosts {
             ModelBuildingResult result = loader.build(pom);
             takeRefusals();
             answerModel(result, pom);
-            reader.accept(result.getEffectiveModel(), places);
+            reader.read(result.getEffectiveModel(), parentsLeftOff(result), places);
             return modulesOf(result.getEffectiveModel(), pom);
         } catch (ModelBuildingException e) {
             answerFailure(e, pom);
@@ -257,6 +257,25 @@ public final class RepositoryHosts {
             // the answer for the rest. Its message is not repeated: it can name anything.
             return refused(pom, "Maven's model builder stops on it");
         }
+    }
+
+    // The effective model holds the pom's own profiles only, so a parent's come from its raw model.
+    private static List<Profile> parentsLeftOff(ModelBuildingResult result) {
+        List<Profile> leftOff = new ArrayList<>();
+        for (String parent : result.getModelIds().stream().skip(1).toList()) {
+            Model raw = result.getRawModel(parent);
+            if (raw == null) {
+                continue;
+            }
+            Set<String> active =
+                    result.getActivePomProfiles(parent).stream()
+                            .map(Profile::getId)
+                            .collect(Collectors.toSet());
+            raw.getProfiles().stream()
+                    .filter(profile -> !active.contains(profile.getId()))
+                    .forEach(leftOff::add);
+        }
+        return leftOff;
     }
 
     private List<Path> refused(Path pom, String why) {

@@ -13,7 +13,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
@@ -63,6 +66,8 @@ final class SystemPackages {
                     Map.entry("unzip", "unzip"),
                     Map.entry("zip", "zip"));
 
+    private static final Pattern PROPERTY = Pattern.compile("\\$\\{([^${}]+)}");
+
     private final Path checkout;
     private final MachineCondition machineCondition;
     private final LeftOut leftOut;
@@ -105,7 +110,7 @@ final class SystemPackages {
     }
 
     // An active profile's plugins stand in the build itself; what stays apart was left off.
-    void readProfilesLeftOff(Model model, Places places) {
+    void readProfilesLeftOff(Model model, List<Profile> parentsLeftOff, Places places) {
         Set<String> running = used(model).stream().map(Plugin::getKey).collect(Collectors.toSet());
         Set<String> runningExecutables =
                 configurations(model, EXEC).stream()
@@ -113,13 +118,15 @@ final class SystemPackages {
                         .filter(e -> e != null && e.getValue() != null)
                         .map(e -> e.getValue().strip())
                         .collect(Collectors.toSet());
-        for (Profile profile : model.getProfiles()) {
+        List<Profile> leftOff = new ArrayList<>(model.getProfiles());
+        leftOff.addAll(parentsLeftOff);
+        for (Profile profile : leftOff) {
             if (profile.getBuild() == null) {
                 continue;
             }
             for (Plugin plugin : profile.getBuild().getPlugins()) {
                 if (plugin.getKey().equals(EXEC)) {
-                    nameExecutablesLeftOff(profile, plugin, runningExecutables, places);
+                    nameExecutablesLeftOff(model, profile, plugin, runningExecutables, places);
                 } else if (!running.contains(plugin.getKey())
                         && (plugin.getKey().equals(NATIVE)
                                 || PACKAGES.containsKey(plugin.getKey()))) {
@@ -209,13 +216,13 @@ final class SystemPackages {
     }
 
     private void nameExecutablesLeftOff(
-            Profile profile, Plugin plugin, Set<String> running, Places places) {
+            Model model, Profile profile, Plugin plugin, Set<String> running, Places places) {
         for (Xpp3Dom configuration : settings(plugin).toList()) {
             Xpp3Dom executable = configuration.getChild("executable");
             if (executable == null || executable.getValue() == null) {
                 continue;
             }
-            String written = executable.getValue().strip();
+            String written = filledIn(executable.getValue().strip(), model);
             if (running.contains(written)
                     || written.startsWith("${java.home}")
                     || written.equals("java")
@@ -229,6 +236,28 @@ final class SystemPackages {
                             + programName(written)
                             + ", and what that needs the answer leaves out");
         }
+    }
+
+    // A parent's profile is read as written, while what runs is filled in; the two are compared.
+    private static String filledIn(String written, Model model) {
+        return PROPERTY.matcher(written)
+                .replaceAll(
+                        found ->
+                                Matcher.quoteReplacement(
+                                        Objects.requireNonNullElse(
+                                                valueOf(found.group(1), model), found.group())));
+    }
+
+    private static @Nullable String valueOf(String name, Model model) {
+        return switch (name.startsWith("project.") ? name.substring(8) : name) {
+            case "basedir" -> String.valueOf(model.getProjectDirectory());
+            case "build.directory" ->
+                    model.getBuild() == null ? null : model.getBuild().getDirectory();
+            case "groupId" -> model.getGroupId();
+            case "artifactId" -> model.getArtifactId();
+            case "version" -> model.getVersion();
+            default -> model.getProperties().getProperty(name);
+        };
     }
 
     private String offProfile(Profile profile) {

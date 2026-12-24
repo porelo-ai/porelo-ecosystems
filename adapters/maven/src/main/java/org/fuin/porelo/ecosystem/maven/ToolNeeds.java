@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.maven.model.Model;
+import org.apache.maven.model.Profile;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.Origin;
 import org.fuin.porelo.ecosystem.shared.Place;
@@ -32,15 +33,15 @@ final class ToolNeeds {
         this.maven = new MavenVersion(checkoutFiles.maven());
     }
 
-    /** Takes in one pom's effective model. */
-    void read(Model model, Places places) {
+    /** Takes in one pom's effective model, and what its parents' profiles left off hold. */
+    void read(Model model, List<Profile> parentsLeftOff, Places places) {
         // The order of these calls is the order of the notes left out: profiles left off come last.
         java.read(model, places);
         maven.read(model, places);
         systemPackages.read(model, places);
         shfmt.read(model, places);
         jdkPins.read(model, places);
-        systemPackages.readProfilesLeftOff(model, places);
+        systemPackages.readProfilesLeftOff(model, parentsLeftOff, places);
         testMemory.read(model, places);
     }
 
