@@ -12,7 +12,7 @@ versions, the servers the build reaches, the memory it needs.
 - **Every line says where it came from**, by file and line.
 - **It only reads files.** It never runs your project's code.
 - **What it cannot tell, it says.** A value your files do not settle is marked unknown, with where it is set.
-- **One adapter per build tool.** The one for Maven exists today.
+- **One adapter per build tool.** There is one each for Maven and pip.
 
 For example, for a Java project built with Maven, the Maven adapter reads your `pom.xml` files and your own Maven
 settings and proposes the JDK and Maven in the versions your project asks for and the repository hosts its build
@@ -20,12 +20,14 @@ downloads from. The [documentation](doc/index.md) tells more.
 
 ## How to install it
 
-The Maven adapter comes from the same package repositories as Porelo, for x86-64 Linux:
+Each adapter comes from the same package repositories as Porelo, as `porelo-ecosystem-` and its name, for x86-64 Linux:
 
 ```
 sudo apt install porelo-ecosystem-maven     # Debian, Ubuntu
 sudo dnf install porelo-ecosystem-maven     # Fedora
 ```
+
+In place of `maven`: `pip`.
 
 `porelo ecosystems` then names `maven` among the adapters Porelo found.
 

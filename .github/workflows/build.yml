@@ -148,11 +148,12 @@ jobs:
                       [ "$#" = 1 ] && [ -f "$1" ] || { echo "::error::expected one package, matched: $*" >&2; exit 1; }
                       echo "$1"
                   }
-                  # Only the Maven adapter packages yet; an adapter with other functions or kinds brings its own line.
+                  # The Maven adapter alone offers the credentials of the person's own settings.
                   answers() {
-                      local said expected
+                      local said expected offers=""
+                      [ "$tool" != maven ] || offers=',"offered-credentials","offered-secret"'
                       said="$(env -i "$1/usr/libexec/porelo/adapters/$tool/adapter" describe)"
-                      expected="{\"adapter\":\"$tool\",\"services\":[{\"name\":\"build-tool\",\"contract\":\"Ecosystem\",\"version\":\"5.0\",\"functions\":[\"detect\",\"configure\",\"resolve\",\"offered-credentials\",\"offered-secret\"],\"credentialKinds\":[\"basic\",\"header\"]}]}"
+                      expected="{\"adapter\":\"$tool\",\"services\":[{\"name\":\"build-tool\",\"contract\":\"Ecosystem\",\"version\":\"5.0\",\"functions\":[\"detect\",\"configure\",\"resolve\"$offers],\"credentialKinds\":[\"basic\",\"header\"]}]}"
                       echo "  $2 answers $said"
                       [ "$said" = "$expected" ] \
                           || { echo "::error::$2 answered '$said', not '$expected'"; exit 1; }

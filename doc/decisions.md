@@ -73,6 +73,13 @@ What stays out of the answer, each named here because no fixture shows it:
 - **A settings profile on a property or a file stays an unknown,** though a pom's is evaluated. It stays because an unknown names it rather than guessing; a checkout that needs it answered would change it.
 - **A `-D` or `-P` on the command line is not seen:** it stands in no file, and nothing else can be read for it. A pom's profile left off whose plugins need GraalVM, a package or a script is named at its plugin's line instead, so the person adds what a build that turns it on needs.
 
+## The pip answer follows what the tools really do
+
+- **Ubuntu's Python serves where it is enough,** otherwise a build of `python-build-standalone`, checked against the `SHA256SUMS` of its release. A release holds only the newest patch of each version, so an older exact pin gets that one, and the answer says so. uv then refuses to run; the project's pin is not overruled, and a note at its line says what helps.
+- **`CC=cc` and `CXX=c++` are set where a project compiles with a fetched Python:** that Python names the clang it was built with, and an extension would fail with g++ installed.
+- **An index ending in `/simple` is declared one folder up,** since many package managers keep the files beside the index, where the broker must reach them too.
+- **TOML is read with `tomlj`,** whose version stands once for every adapter. After an array holding a date it refuses the next line, and the file is then named as one that cannot be read.
+
 ## A project's tools are fetched by URL and digest
 
 A distribution's packages decide a tool's version, and a pom asking Maven 3.9 then meets 3.8.7. So what a project asks is installed in the exact version, found once when `porelo.yml` is made and written there as ordinary `image.run` lines and `image.env` values, which are the person's from then on.

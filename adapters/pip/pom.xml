@@ -9,7 +9,153 @@
         <version>0.1.0-SNAPSHOT</version>
     </parent>
     <artifactId>porelo-ecosystem-pip</artifactId>
-    <packaging>pom</packaging>
     <name>Porelo Ecosystem pip</name>
     <description>Recognizes what a pip checkout needs</description>
+    <properties>
+        <adapter.name>pip</adapter.name>
+        <adapter.packages.skip>false</adapter.packages.skip>
+        <adapter.mainClass>org.fuin.porelo.ecosystem.pip.PipEcosystem</adapter.mainClass>
+        <adapter.summary>Recognizes what a pip checkout needs, for Porelo</adapter.summary>
+        <adapter.description>Installs one program as /usr/libexec/porelo/adapters/pip/adapter, where the porelo binary finds its adapters. It reads a checkout's Python project files and pip's settings, runs no project code, asks the vendors of the tools a project needs for their versions, and sends its telemetry only to the collector Porelo names.</adapter.description>
+        <adapter.license>GPL-3.0-or-later AND LGPL-3.0-or-later AND Apache-2.0 AND BSD-3-Clause AND MIT AND GPL-2.0-only WITH Classpath-exception-2.0</adapter.license>
+    </properties>
+    <dependencies>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-ecosystem-shared</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-ecosystem-api</artifactId>
+            <version>${porelo-ecosystem-api.version}</version>
+        </dependency>
+        <dependency>
+            <!-- Released with porelo-ecosystem-api, from the same Core repository and version. -->
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire</artifactId>
+            <version>${porelo-ecosystem-api.version}</version>
+        </dependency>
+        <dependency>
+            <!-- Released with porelo-ecosystem-api, from the same Core repository and version. -->
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire-adapter</artifactId>
+            <version>${porelo-ecosystem-api.version}</version>
+        </dependency>
+        <dependency>
+            <!-- What tells an observer of each request to a vendor; built on the JDK alone. -->
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-forge-http</artifactId>
+            <version>${porelo-forge-http.version}</version>
+        </dependency>
+        <dependency>
+            <!-- Sends the traces and measures of the adapter's calls to the collector Porelo names. -->
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-telemetry</artifactId>
+            <version>${porelo-telemetry.version}</version>
+        </dependency>
+        <dependency>
+            <!-- Its routes are what the telemetry stands around. -->
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-http</artifactId>
+            <version>${porelo-contracts.version}</version>
+        </dependency>
+        <dependency>
+            <!-- Reads pyproject.toml, each value with its line. -->
+            <groupId>org.tomlj</groupId>
+            <artifactId>tomlj</artifactId>
+            <version>${tomlj.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+    <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- The package's version, which the adapter's traces name. -->
+            <resource>
+                <directory>src/main/filtered</directory>
+                <filtering>true</filtering>
+            </resource>
+        </resources>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Bounded: unbounded, the fork takes a quarter of the machine's memory for a few small files. -->
+                    <argLine>-Xmx1g</argLine>
+                    <systemPropertyVariables>
+                        <test.runtime.classpath>${project.build.directory}/classpath.txt</test.runtime.classpath>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+    <profiles>
+        <!-- The executable and its packages, as the parent manages them; in this order, since what binds to verify runs
+             as named here. -->
+        <profile>
+            <id>native</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.graalvm.buildtools</groupId>
+                        <artifactId>native-maven-plugin</artifactId>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-failsafe-plugin</artifactId>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.cyclonedx</groupId>
+                        <artifactId>cyclonedx-maven-plugin</artifactId>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.vafer</groupId>
+                        <artifactId>jdeb</artifactId>
+                    </plugin>
+                    <plugin>
+                        <groupId>de.dentrassi.maven</groupId>
+                        <artifactId>rpm</artifactId>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

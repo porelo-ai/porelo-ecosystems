@@ -9,7 +9,8 @@ contract. Porelo names no build tool itself. The contract is described in
 | Adapter | State |
 |---|---|
 | Maven | Built: a native executable, packaged as `porelo-ecosystem-maven` (`.deb` and `.rpm`) |
-| Gradle, npm, pip, Flutter | Not begun |
+| pip | Built: a native executable, packaged as `porelo-ecosystem-pip` (`.deb` and `.rpm`) |
+| Gradle, npm, Flutter | Not begun |
 
 ## The steps
 
@@ -17,7 +18,8 @@ Porelo asks every adapter it finds when a project file is made: by `porelo proje
 `porelo task start` in a checkout without a `project.yml`. First it asks the adapter to describe itself: the Maven
 adapter names one service, `build-tool` on the contract `Ecosystem` at version 5.0, with the functions `detect`,
 `configure`, `resolve`, `offered-credentials` and `offered-secret` and the credential kinds `basic` and `header` that
-Porelo's broker lends its repositories.
+Porelo's broker lends its repositories. The other adapters leave the two `offered` functions out: the person records
+their credentials with Porelo.
 Porelo refuses an adapter whose describe it does not speak, and calls no function the describe leaves out.
 
 1. **Detect** reads the checkout and the person's own settings for the tool, offline, and returns what it found, each
@@ -58,15 +60,28 @@ Maven repository, and the person's Maven settings. It answers:
 A Maven extension, a profile turned on only from the command line and a value set outside any file are named as
 unknown or not placed, with their file and line.
 
+## What the pip adapter reads and answers
+
+It reads `pyproject.toml`, `uv.toml`, `setup.cfg`, the requirements files, `.python-version`, the locks, the workflows'
+`setup-python` and pip's own settings; `setup.py` is only named. It answers:
+
+- Python, Ubuntu's own where that is enough and a fetched one where not, and uv, make and a compiler where the project
+  asks for them;
+- the hosts of the indexes and of the files an installation reads, never a login;
+- for a task, the `pip.conf` that reaches the person's indexes through Porelo's broker.
+
+tox, nox, Poetry, PDM and pipenv are named, not installed. An index that needs a login is named where the task's tool
+cannot be given one yet.
+
 ## Where Porelo looks for adapters
 
-An adapter is installed as the file `adapter` in a directory named for it, `adapters/maven/` for this one, under one
+An adapter is installed as the file `adapter` in a directory named for it, such as `adapters/maven/`, under one
 of these places; the first one holding a name wins:
 
 1. `$XDG_DATA_HOME/porelo`, for one account;
 2. `/usr/libexec/porelo`, where the package puts it.
 
-The directory's name must equal the name the adapter's `describe` answers, `maven`, or Porelo refuses it.
+The directory's name must equal the name the adapter's `describe` answers, or Porelo refuses it.
 
 `porelo ecosystems` lists what Porelo found, each with its path, or why it was refused.
 

@@ -1,0 +1,17 @@
+# name url reference-Python commit: what pip.conf judges; a run reads one line as its arguments.
+requests https://github.com/psf/requests.git 3.15 76dfda3
+flask https://github.com/pallets/flask.git 3.12 49943b5
+# Its pager tests need less, which nothing in the checkout names.
+click https://github.com/pallets/click.git 3.12 656c391
+httpie https://github.com/httpie/cli.git 3.12 5b604c3
+# Two indexes of its own beside the default one. One redirects its files to storage.googleapis.com, which nothing in the checkout names.
+mujoco_warp https://github.com/google-deepmind/mujoco_warp.git 3.12 f2d09ae
+# One index of its own in the place of the default one, whose host its lock names for every file.
+sentry-pypi https://github.com/getsentry/pypi.git 3.13 e214ffd
+django https://github.com/django/django.git 3.12 bb4be85
+# Native extensions. Its submodules are files of the checkout in the task.
+numpy https://github.com/numpy/numpy.git 3.15 65f89ed
+# Held back until the adapter was final: they judge it, and nothing in it was built or changed by them.
+attrs https://github.com/python-attrs/attrs.git 3.15 bc28ba9
+celery https://github.com/celery/celery.git 3.14 e24fb61
+scrapy https://github.com/scrapy/scrapy.git 3.15 5a327c2
