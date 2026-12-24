@@ -7,3 +7,8 @@ localsend https://github.com/localsend/localsend.git 3.41.9 c9c3e3fc01fbf96a8358
 gtk https://github.com/ubuntu-flutter-community/gtk.dart.git 3.47.9 4c67cdbcc273a7461884625ed9c62101bba6d7a9
 samples https://github.com/flutter/samples.git 3.50.4 6e54d9000b5d39be3e29c4938a248da570579347
 packages https://github.com/flutter/packages.git 3.50.4 5b0d1615d96adf3cb81ff38378d925482d8be981
+# Held back until the adapter was finished: they judge it. riverpod's .fvmrc asks for the channel master, so its task gets no Flutter until a version stands there;
+# immich needs its generated code before the first start, and Rust for its tests.
+riverpod https://github.com/rrousselGit/riverpod.git 3.50.4 5096fa38473a9d51a7bc62ece6955f5e8ce59294
+flame https://github.com/flame-engine/flame.git 3.50.4 2b87e60d8c012ebaa06b4fd1c8eced79eb5adbef
+immich https://github.com/immich-app/immich.git 3.47.9 85f70ad871b60e01142c2cb24b626e4c8292b557
