@@ -86,6 +86,12 @@ What stays out of the answer, each named here because no fixture shows it:
 - **The package manager is laid into the image from its archive in the registry,** checked against its digest, so nothing is fetched by corepack in a task. Only managers in a fixed table are installed, since a bare name in the registry may belong to somebody else: `nub` is not `@nubjs/nub`.
 - **Which scopes a registry serves is kept in `project.yml`,** under `extensions.npm.scopes`: without it the `.npmrc` of a task cannot say which registry a scope belongs to.
 
+## The Flutter answer names one SDK
+
+- **Flutter brings its own Dart,** so one SDK serves the whole workspace: Flutter as soon as one package needs it, otherwise Dart alone, whose archive is a small part of Flutter's.
+- **The newest stable release every package allows is taken,** with the version and the SHA-256 of the vendor's own index of releases.
+- **The Android SDK is named and not installed,** since its license is the person's to accept.
+
 ## A project's tools are fetched by URL and digest
 
 A distribution's packages decide a tool's version, and a pom asking Maven 3.9 then meets 3.8.7. So what a project asks is installed in the exact version, found once when `porelo.yml` is made and written there as ordinary `image.run` lines and `image.env` values, which are the person's from then on.

@@ -11,7 +11,8 @@ contract. Porelo names no build tool itself. The contract is described in
 | Maven | Built: a native executable, packaged as `porelo-ecosystem-maven` (`.deb` and `.rpm`) |
 | pip | Built: a native executable, packaged as `porelo-ecosystem-pip` (`.deb` and `.rpm`) |
 | npm | Built: a native executable, packaged as `porelo-ecosystem-npm` (`.deb` and `.rpm`) |
-| Gradle, Flutter | Not begun |
+| Flutter | Built: a native executable, packaged as `porelo-ecosystem-flutter` (`.deb` and `.rpm`) |
+| Gradle | Not begun |
 
 ## The steps
 
@@ -86,6 +87,18 @@ checkout's, the person's and the machine's. It answers:
 
 A package whose install script may download from a host of its own, which no file names, gets a note. So does a registry
 that needs a token where the task's tool cannot be given one yet.
+
+## What the Flutter adapter reads and answers
+
+It reads every `pubspec.yaml` of the workspace, the lock, the version files and pub's token store, of which it takes the
+hosts alone. It answers:
+
+- one SDK, Flutter or, where no package needs it, Dart alone, in the exact version every package allows, and the packages a
+  Linux desktop build needs;
+- `pub.dev` and the hosts of the packages that come from elsewhere.
+
+The Android SDK is named, not installed, since its license is the person's to accept. So is a package host that needs a
+token, which a task cannot be given yet.
 
 ## Where Porelo looks for adapters
 

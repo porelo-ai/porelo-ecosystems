@@ -1,0 +1,122 @@
+package org.fuin.porelo.ecosystem.flutter;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.shared.Answers;
+import org.fuin.porelo.ecosystem.shared.ToolDownload;
+import org.fuin.porelo.ecosystem.shared.ToolLines;
+import org.fuin.porelo.ecosystem.shared.ToolUnavailable;
+import org.fuin.porelo.ecosystem.shared.VendorFetch;
+
+/** Adds to what was detected the image lines that install the one SDK the checkout needs. */
+final class SdkResolver {
+    private static final List<String> FLUTTER_PROGRAMS = List.of("bin/flutter", "bin/dart");
+    private static final List<String> DART_PROGRAMS = List.of("bin/dart");
+
+    private final SdkDownloads downloads;
+
+    SdkResolver(VendorFetch fetch) {
+        this.downloads = new SdkDownloads(fetch);
+    }
+
+    List<Finding> resolve(List<Finding> findings) {
+        Optional<Finding> flutter = find(findings, SdkNeeds.FLUTTER);
+        Optional<Finding> dart = find(findings, SdkNeeds.DART);
+        Optional<Finding> asked = flutter.or(() -> dart);
+        if (asked.isEmpty() || isUnknown(flutter) || isUnknown(dart)) {
+            return findings;
+        }
+        try {
+            return flutter.isPresent()
+                    ? withFlutter(findings, flutter.get(), dart)
+                    : withDart(findings, asked.get());
+        } catch (ToolUnavailable e) {
+            return replaced(
+                    findings,
+                    asked.get(),
+                    Answers.notFound(asked.get(), words(flutter, dart), e, true));
+        }
+    }
+
+    private List<Finding> withFlutter(
+            List<Finding> findings, Finding flutter, Optional<Finding> dart) {
+        SdkRange dartRange = dart.map(SdkResolver::range).orElse(SdkRange.ANY);
+        ToolDownload sdk = downloads.flutter(range(flutter), dartRange);
+        String what = "Flutter " + sdk.version();
+        List<Finding> all = chosen(findings, flutter, what);
+        unpackedBy(sdk, flutter, what).ifPresent(all::add);
+        all.add(aPackage(flutter, "unzip", "for what the Flutter tool downloads itself"));
+        String line = ToolLines.install("flutter", sdk, FLUTTER_PROGRAMS);
+        all.add(Answers.line(flutter, "run.2-flutter", line, what));
+        all.add(
+                Answers.line(
+                        flutter,
+                        "run.3-flutter-folder",
+                        FlutterFolder.LINE,
+                        "the Flutter tool writes into its own folder"));
+        return all;
+    }
+
+    private List<Finding> withDart(List<Finding> findings, Finding dart) {
+        ToolDownload sdk = downloads.dart(range(dart));
+        String what = "Dart " + sdk.version();
+        List<Finding> all = chosen(findings, dart, what);
+        unpackedBy(sdk, dart, what).ifPresent(all::add);
+        String line = ToolLines.install("dart", sdk, DART_PROGRAMS);
+        all.add(Answers.line(dart, "run.2-dart", line, what));
+        return all;
+    }
+
+    // The prompt shows a tool's note but no image line's, so the choice is said at the tool.
+    private static List<Finding> chosen(List<Finding> findings, Finding asked, String what) {
+        String note =
+                what
+                        + " is installed"
+                        + (range(asked).isExact() ? "" : ", the newest stable release that fits");
+        return replaced(findings, asked, noted(asked, note));
+    }
+
+    private static Optional<Finding> unpackedBy(ToolDownload sdk, Finding at, String what) {
+        return ToolLines.unpackedBy(sdk).map(name -> aPackage(at, name, "to unpack " + what));
+    }
+
+    private static Finding aPackage(Finding at, String name, String note) {
+        return Answers.line(at, "package." + name, name, note);
+    }
+
+    private static Finding noted(Finding at, String more) {
+        return Answers.line(at, at.key(), at.value(), at.note() + "; " + more);
+    }
+
+    private static List<Finding> replaced(List<Finding> findings, Finding old, Finding by) {
+        List<Finding> all = new ArrayList<>(findings);
+        all.replaceAll(one -> one.equals(old) ? by : one);
+        return all;
+    }
+
+    private static String words(Optional<Finding> flutter, Optional<Finding> dart) {
+        String ofDart = dart.map(one -> "Dart " + one.value()).orElse("");
+        return flutter.map(
+                        one ->
+                                "Flutter "
+                                        + one.value()
+                                        + (ofDart.isEmpty() ? "" : " with " + ofDart))
+                .orElse(ofDart);
+    }
+
+    // Detect wrote it, so it reads back.
+    private static SdkRange range(Finding asked) {
+        return SdkRange.parse(asked.value())
+                .orElseThrow(() -> new ToolUnavailable("no version constraint"));
+    }
+
+    private static boolean isUnknown(Optional<Finding> finding) {
+        return finding.filter(Finding::unknown).isPresent();
+    }
+
+    private static Optional<Finding> find(List<Finding> findings, String key) {
+        return findings.stream().filter(one -> one.key().equals(key)).findFirst();
+    }
+}

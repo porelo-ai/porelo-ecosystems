@@ -1,0 +1,9 @@
+# name url reference-Flutter commit: what flutter.conf judges; a run reads one line as its arguments. With CORPUS_DESKTOP=1: gtk.
+equatable https://github.com/felangel/equatable.git 3.50.4 832990678125b10103b26500ce8ce7188d775925
+bloc https://github.com/felangel/bloc.git 3.50.4 57a02264a155b6146deffbce7c0f19a4d8b2bbb5
+dio https://github.com/cfug/dio.git 3.50.4 4158b919231ecf4c4df305d5a07ced417385f2e0
+getx https://github.com/jonataslaw/getx.git 3.50.4 a294d2fbfc65856ca1da1bd37e5018e778e8939a
+localsend https://github.com/localsend/localsend.git 3.41.9 c9c3e3fc01fbf96a835838b067a30f51787344bc
+gtk https://github.com/ubuntu-flutter-community/gtk.dart.git 3.47.9 4c67cdbcc273a7461884625ed9c62101bba6d7a9
+samples https://github.com/flutter/samples.git 3.50.4 6e54d9000b5d39be3e29c4938a248da570579347
+packages https://github.com/flutter/packages.git 3.50.4 5b0d1615d96adf3cb81ff38378d925482d8be981

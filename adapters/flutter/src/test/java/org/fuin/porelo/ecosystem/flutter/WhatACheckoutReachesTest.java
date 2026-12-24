@@ -1,0 +1,234 @@
+package org.fuin.porelo.ecosystem.flutter;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.fuin.porelo.ecosystem.flutter.Fixture.USES_FLUTTER;
+import static org.fuin.porelo.ecosystem.flutter.Fixture.pubspec;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import org.fuin.porelo.ecosystem.api.Detection;
+import org.fuin.porelo.ecosystem.api.Finding;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Harm prevented: a build is stopped at a host nobody named, or a token stands in a draft. */
+class WhatACheckoutReachesTest {
+    private static final String TOKEN = "invented-token-of-a-test";
+
+    @TempDir Path root;
+    private Fixture f;
+
+    @BeforeEach
+    void folders() throws IOException {
+        f = new Fixture(root);
+    }
+
+    @Test
+    void hostsOfHostedAndGitDependenciesAreNamed() throws IOException {
+        f.file(
+                "pubspec.yaml",
+                pubspec("^3.4.0")
+                        + """
+                        dependencies:
+                          a:
+                            hosted: https://pub.example.org
+                            version: ^1.0.0
+                          b:
+                            git:
+                              url: git@git.example.org:x/y.git
+                          c:
+                            git: https://code.example.org/x/y
+                          d:
+                            hosted: d
+                            version: ^1.0.0
+                          e:
+                            git: ../e
+                        dev_dependencies:
+                          g:
+                            hosted: {name: g, url: "https://dev.example.org:8443/pub/"}
+                        dependency_overrides:
+                          h:
+                            git: ssh://git@over.example.org:2222/x/y.git
+                        """);
+
+        assertThat(f.keys())
+                .as("each host once, and none for a name or a folder")
+                .containsExactlyInAnyOrder(
+                        "dart.version",
+                        "host.pub.dev",
+                        "host.pub.example.org",
+                        "host.git.example.org",
+                        "host.code.example.org",
+                        "host.dev.example.org",
+                        "host.over.example.org");
+        assertThat(f.find("host.pub.example.org").line()).as("its line").isEqualTo(6);
+    }
+
+    @Test
+    void hostsOfTheLockFileAreNamedAndPubsFormerNameIsNot() throws IOException {
+        f.file("pubspec.yaml", pubspec("^3.4.0"))
+                .file(
+                        "pubspec.lock",
+                        """
+                        packages:
+                          old:
+                            description:
+                              name: old
+                              url: "https://pub.dartlang.org"
+                            source: hosted
+                          deep:
+                            description:
+                              path: "."
+                              ref: HEAD
+                              url: "https://git.example.org/deep.git"
+                            source: git
+                          own:
+                            description:
+                              name: own
+                              url: "https://pub.example.org"
+                            source: hosted
+                          flutter:
+                            description: flutter
+                            source: sdk
+                        """);
+
+        assertThat(f.keys())
+                .as("what only the lock file names")
+                .containsExactlyInAnyOrder(
+                        "dart.version",
+                        "host.pub.dev",
+                        "host.git.example.org",
+                        "host.pub.example.org");
+        assertThat(f.find("host.pub.example.org").line()).as("its line").isEqualTo(16);
+    }
+
+    @Test
+    void aTokenIsNamedByItsHostAndNeverShown() throws IOException {
+        f.file(
+                        "pubspec.yaml",
+                        pubspec("^3.4.0")
+                                + "dependencies:\n  a:\n    hosted: https://pub.example.org\n")
+                .tokens(
+                        """
+                        {"version": 1, "hosted": [
+                          {"url": "https://other.example.org", "token": "%1$s"},
+                          {"url": "https://pub.example.org", "token": "%1$s"}
+                        ]}
+                        """
+                                .formatted(TOKEN));
+
+        Detection detection = f.detect();
+        Finding credential = f.find("credential.pub.example.org");
+
+        assertThat(credential.value()).as("the host alone").isEqualTo("pub.example.org");
+        assertThat(credential.origin()).as("the person's").isEqualTo(Finding.Origin.YOURS);
+        assertThat(credential.file() + ":" + credential.line())
+                .as("where it is kept")
+                .isEqualTo(".config/dart/pub-tokens.json:3");
+        assertThat(detection.unplaced())
+                .as("that it cannot be used yet, at the pubspec's line")
+                .singleElement()
+                .satisfies(
+                        one ->
+                                assertThat(one.file() + ":" + one.line() + one.note())
+                                        .startsWith("pubspec.yaml:6")
+                                        .contains("needs a token"));
+        assertThat(detection.toString())
+                .as("no token, and no host the checkout does not name")
+                .doesNotContain(TOKEN, "other.example.org");
+    }
+
+    @Test
+    void aTokenIsNamedThoughAGitEntryOfItsHostStandsBefore() throws IOException {
+        f.file(
+                        "pubspec.yaml",
+                        pubspec("^3.4.0")
+                                + "dependencies:\n"
+                                + "  a:\n    git: https://code.example.org/a.git\n"
+                                + "  b:\n    hosted: https://code.example.org/pub\n")
+                .tokens(
+                        "{\"hosted\": [{\"url\": \"https://code.example.org/pub\","
+                                + " \"token\": \"%s\"}]}".formatted(TOKEN));
+
+        assertThat(f.keys()).as("the token").contains("credential.code.example.org");
+        assertThat(f.detect().unplaced())
+                .as("at the hosted entry")
+                .singleElement()
+                .satisfies(one -> assertThat(one.line()).isEqualTo(8));
+    }
+
+    @Test
+    void theOverridesFileTakesThePlaceOfThePubspecsOverrides() throws IOException {
+        f.file(
+                        "pubspec.yaml",
+                        pubspec("^3.4.0")
+                                + "dependency_overrides:\n"
+                                + "  a:\n    git: https://before.example.org/a.git\n")
+                .file(
+                        "pubspec_overrides.yaml",
+                        "dependency_overrides:\n"
+                                + "  a:\n    git: https://after.example.org/a.git\n"
+                                + "  flutter_test:\n    sdk: flutter\n");
+
+        assertThat(f.keys())
+                .as("as pub reads the two")
+                .contains("host.after.example.org", "flutter.version")
+                .doesNotContain("host.before.example.org");
+        assertThat(f.find("host.after.example.org").file())
+                .as("its file")
+                .isEqualTo("pubspec_overrides.yaml");
+    }
+
+    @Test
+    void aSecretInAnAddressIsNeverShown() throws IOException {
+        f.file(
+                "pubspec.yaml",
+                pubspec("^3.4.0")
+                        + "dependencies:\n"
+                        + "  a:\n    hosted: https://me:%s@pub.example.org/?t=%s\n"
+                                .formatted(TOKEN, TOKEN)
+                        + "  b:\n    git: https://%s@git.example.org/b.git\n".formatted(TOKEN)
+                        + "  c:\n    git: https://%s@bad host/c.git\n".formatted(TOKEN));
+
+        Detection detection = f.detect();
+
+        assertThat(detection.findings())
+                .as("the hosts")
+                .extracting(Finding::value)
+                .contains("pub.example.org", "git.example.org");
+        assertThat(detection.unplaced()).as("the one not understood").hasSize(1);
+        assertThat(detection.toString()).as("neither user nor query").doesNotContain(TOKEN);
+    }
+
+    @Test
+    void aLinuxFolderAsksForTheDesktopPackages() throws IOException {
+        f.file("pubspec.yaml", pubspec("^3.4.0") + USES_FLUTTER);
+        assertThat(f.keys()).as("without one").noneMatch(key -> key.startsWith("package."));
+
+        f.file("example/pubspec.yaml", pubspec("^3.4.0") + USES_FLUTTER)
+                .file("example/linux/CMakeLists.txt", "");
+
+        assertThat(f.keys())
+                .as("what a desktop build compiles with")
+                .contains(
+                        "package.libgtk-3-dev",
+                        "package.clang",
+                        "package.cmake",
+                        "package.ninja-build",
+                        "package.pkg-config");
+    }
+
+    @Test
+    void anAndroidFolderIsNotedOnceSinceItsSdkIsNotInstalled() throws IOException {
+        f.file("pubspec.yaml", pubspec("^3.4.0") + USES_FLUTTER)
+                .file("android/build.gradle", "")
+                .file("example/pubspec.yaml", pubspec("^3.4.0") + USES_FLUTTER)
+                .file("example/android/build.gradle.kts", "");
+
+        assertThat(f.detect().unplaced())
+                .as("said once for the checkout")
+                .singleElement()
+                .satisfies(one -> assertThat(one.note()).contains("Android SDK"));
+    }
+}

@@ -1,0 +1,2 @@
+title: A Flutter adapter, packaged as `porelo-ecosystem-flutter`, recognizes a Flutter or Dart checkout with every package of its workspace and answers the SDK in one exact stable version from the vendor's release index with its digest, the packages a Linux desktop build needs and the hosts its packages come from, each with its file and line; a package host that needs a token and the Android SDK are named, as neither is set up yet.
+type: added

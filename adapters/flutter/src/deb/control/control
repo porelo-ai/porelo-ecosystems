@@ -1,0 +1,15 @@
+Package: porelo-ecosystem-flutter
+Version: [[package.version]]
+Section: utils
+Priority: optional
+Architecture: amd64
+# The executable links both, and jdeb does not read it to find out; check-linkage holds these floors to it.
+Depends: porelo, libc6 (>= [[package.glibc.floor]]), zlib1g (>= 1:[[package.zlib.floor]])
+Maintainer: Michael Schnell <michael@fuin.org>
+Homepage: https://github.com/porelo-ai/porelo-ecosystems
+Description: Recognizes what a Flutter checkout needs, for Porelo
+ Installs one program as /usr/libexec/porelo/adapters/flutter/adapter, where the
+ porelo binary finds its adapters. It reads a checkout's pubspecs and the hosts
+ the person's pub holds a token for, runs no project code, asks the vendor of
+ Flutter and Dart for their versions, and sends its telemetry only to the
+ collector Porelo names.
