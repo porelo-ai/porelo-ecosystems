@@ -91,6 +91,9 @@ read.
 - **The one online step is when `project.yml` is made:** an adapter asks the vendors' sources once for the newest stable
   version of what the project asks, visibly in the draft; offline or on a vendor's failure, the draft says unknown and
   names what was asked.
+- **An adapter names every tool, package and version a project's files show, and Porelo adds them to that project's
+  image.** The standard image holds only small, general tools needed whatever the language. What no file shows, an
+  adapter never guesses; if every project needs it, it belongs in the standard image, which is Core's.
 - **An adapter only bootstraps.** Once `project.yml` exists, what stands in it is the person's, and an adapter does not
   read it against anything.
 - **A broken or huge file gets an answer, not a crash**: limits on size, XML without DTDs or fetching.

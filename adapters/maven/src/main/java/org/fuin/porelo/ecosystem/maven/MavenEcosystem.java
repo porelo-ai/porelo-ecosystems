@@ -29,6 +29,7 @@ import org.fuin.porelo.ecosystem.api.Repository;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.Origin;
 import org.fuin.porelo.ecosystem.shared.Place;
+import org.fuin.porelo.ecosystem.shared.RepositoryRedirects;
 import org.fuin.porelo.ecosystem.shared.ToolUnavailable;
 import org.fuin.porelo.ecosystem.shared.UnknownValue;
 import org.fuin.porelo.ecosystem.shared.Unplaced;
@@ -273,16 +274,28 @@ public final class MavenEcosystem implements Ecosystem {
                                                 || host.kind() == RepositoryHost.Kind.PLUGIN_REACHES
                                         ? ""
                                         : ", with no credential named"));
-        if (!server.known()) {
-            return List.of(asHost);
+        List<Finding> findings = new ArrayList<>(List.of(asHost));
+        if (host.kind() != RepositoryHost.Kind.PROXY) {
+            RepositoryRedirects.of(host.host())
+                    .forEach(target -> findings.add(ofRedirect(host, target)));
         }
-        return List.of(
-                asHost,
-                Answers.rule(
-                        "credential." + server.id(),
-                        server.id(),
-                        server.place(),
-                        "named by " + noteOf(host) + "; its value is not read"));
+        if (server.known()) {
+            findings.add(
+                    Answers.rule(
+                            "credential." + server.id(),
+                            server.id(),
+                            server.place(),
+                            "named by " + noteOf(host) + "; its value is not read"));
+        }
+        return findings;
+    }
+
+    private static Finding ofRedirect(RepositoryHost host, String target) {
+        return Answers.rule(
+                "host." + target,
+                target,
+                host.place(),
+                host.host() + " redirects to it, for " + noteOf(host));
     }
 
     private static String noteOf(RepositoryHost host) {

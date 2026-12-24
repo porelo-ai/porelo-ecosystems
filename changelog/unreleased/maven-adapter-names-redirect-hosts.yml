@@ -1,0 +1,2 @@
+title: The Maven adapter also names the host a repository redirects to, `dl.google.com` for `maven.google.com` and the plugin portal's own, so a build that uses it reaches its files in the task without a change by hand.
+type: fixed
