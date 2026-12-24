@@ -69,6 +69,7 @@ final class Detector {
                         });
         others.readNamedDocumentation(
                 Stream.concat(files.scripts().stream(), own.stream()).toList());
+        others.readWrapperJars(files.builds());
         others.readDefaultPortal(files);
         others.readToolchains(files, java.computed());
         java.daemon().ifPresent(others::readDaemon);

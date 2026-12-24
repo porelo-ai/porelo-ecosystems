@@ -30,6 +30,7 @@ final class Fixture {
     /** A wrapper that brings a version from Gradle's own server. */
     Fixture wrapper(String version) throws IOException {
         return write("gradlew", "")
+                .write("gradle/wrapper/gradle-wrapper.jar", "")
                 .write(
                         Wrapper.FILE,
                         "distributionBase=GRADLE_USER_HOME\ndistributionUrl=https\\://services.gradle.org/distributions/gradle-"

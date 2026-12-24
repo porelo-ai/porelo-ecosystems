@@ -1,5 +1,7 @@
 package org.fuin.porelo.ecosystem.gradle;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -11,6 +13,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.ecosystem.api.Unplaced;
+import org.fuin.porelo.ecosystem.shared.BoundedFile;
 import org.fuin.porelo.ecosystem.shared.FilePlaces;
 import org.fuin.porelo.ecosystem.shared.HostUrl;
 import org.fuin.porelo.ecosystem.shared.OwnFile;
@@ -33,6 +36,11 @@ final class OtherHosts {
     private static final Pattern DOCUMENTATION = Pattern.compile("\\b(?:links|packageListUrl)\\b");
     private static final Pattern WEB =
             Pattern.compile("[\"'](https?://[^\"'\\s$]{1,300})(?:[^\"'\\n]{0,300})[\"']");
+
+    private static final Pattern DOWNLOAD = Pattern.compile("\\b(?:curl|wget)\\b");
+    // Up to the end of the host, so a variable behind it does not matter and one in it does.
+    private static final Pattern SERVER =
+            Pattern.compile("https?://[A-Za-z0-9.-]{1,253}(?::\\d{1,5})?(?=[/?#\"'\\s]|$)");
 
     // All that is linked to is one name, plain or dotted; a call mostly means a folder.
     private static final Pattern NAMED =
@@ -65,7 +73,7 @@ final class OtherHosts {
         this.hosts = hosts;
     }
 
-    /** The toolchains nothing brings, and the documentation no address was read for. */
+    /** What nothing brings, and what no address was read for. */
     List<Unplaced> unplaced() {
         return List.copyOf(unplaced);
     }
@@ -147,6 +155,55 @@ final class OtherHosts {
                         url.get().host(),
                         at(script, from + web.start()),
                         "the documentation links to it, and its list of packages is fetched");
+            }
+        }
+        return any;
+    }
+
+    /** Where a build's {@code gradlew} fetches the wrapper's jar from, when it is not there. */
+    void readWrapperJars(List<Path> builds) {
+        for (Path build : builds) {
+            Path gradlew = build.resolve("gradlew");
+            if (Files.isRegularFile(gradlew)
+                    && !Files.exists(build.resolve("gradle/wrapper/gradle-wrapper.jar"))
+                    && !readDownloads(gradlew)) {
+                unplaced.add(
+                        new Unplaced(
+                                places.of(gradlew, 0).file(),
+                                0,
+                                "the wrapper's jar is not in the checkout, and where gradlew takes"
+                                        + " it from went unread"
+                                        + OwnFile.HOST_OR_TOOL));
+            }
+        }
+    }
+
+    private boolean readDownloads(Path gradlew) {
+        List<String> lines =
+                BoundedFile.text(gradlew, BoundedFile.BY_HAND).orElse("").lines().toList();
+        boolean any = false;
+        boolean goesOn = false;
+        boolean download = false;
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (!goesOn) {
+                download = false;
+                if (line.stripLeading().startsWith("#")) {
+                    continue;
+                }
+            }
+            download |= DOWNLOAD.matcher(line).find();
+            goesOn = line.endsWith("\\");
+            Matcher server = SERVER.matcher(line);
+            while (download && server.find()) {
+                Optional<HostUrl> url = HostUrl.parse(server.group());
+                if (url.isPresent()) {
+                    any = true;
+                    hosts.add(
+                            url.get().host(),
+                            places.of(gradlew, i + 1),
+                            "gradlew downloads the wrapper's jar from it");
+                }
             }
         }
         return any;

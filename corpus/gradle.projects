@@ -5,3 +5,7 @@ caffeine https://github.com/ben-manes/caffeine.git 25 b56fc9b
 spring-petclinic https://github.com/spring-projects/spring-petclinic.git 25 3be767b
 micrometer https://github.com/micrometer-metrics/micrometer.git 21 865e35b
 spring-framework https://github.com/spring-projects/spring-framework.git 25 15e5127
+# Held back until the adapter was finished: they judge it.
+okhttp https://github.com/square/okhttp.git 21 90e3ec6
+junit-framework https://github.com/junit-team/junit-framework.git 25 d33f479
+kafka https://github.com/apache/kafka.git 25 23980af
