@@ -202,11 +202,21 @@ for stage in skip-tests tests; do
             run_stage "$stage"
         fi
     fi
-    porelo task logs "$CONTAINER" dnsmasq.log >"$RUN/dnsmasq.log" 2>/dev/null || true
+    porelo task logs "$CONTAINER" resolver.log >"$RUN/resolver.log" 2>"$RUN/resolver.err" || {
+        cat "$RUN/resolver.err" | tee -a "$RUN/summary.txt"
+        say "RESULT: the resolver's log could not be read"
+        exit 1
+    }
     porelo task logs "$CONTAINER" events.jsonl >"$RUN/events.jsonl" 2>/dev/null || true
     [ "$RC" = 0 ] || break
 done
-python3 - "$RUN" "$DOWNLOADED" >>"$RUN/hosts.txt" <<'PY'
+# One line for each question; without one the report would read as if nothing had been asked or refused.
+QUESTION='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z [A-Z0-9]+ [^ ]+ (allowed|refused)$'
+grep -qE "$QUESTION" "$RUN/resolver.log" || {
+    say "RESULT: the resolver's log could not be read: no line has the form '<UTC time> <type> <name> allowed|refused'"
+    exit 1
+}
+python3 - "$RUN" "$DOWNLOADED" "$QUESTION" >>"$RUN/hosts.txt" <<'PY'
 import glob, os, re, sys
 run = sys.argv[1]
 read = lambda n: open(os.path.join(run, n), errors="replace").read() if os.path.exists(os.path.join(run, n)) else ""
@@ -229,13 +239,15 @@ def egress_domains(text):
     return found
 domains = egress_domains(read("porelo.yml"))
 stub = {"example.com", "example.net", "api.anthropic.com"}
-asked = set(re.findall(r"query\[[A-Z]+\] (\S+)", read("dnsmasq.log")))
-print("refused: " + (", ".join(sorted(h for h in asked if not any(h == d or h.endswith("." + d) for d in domains) and h not in stub and "." in h)) or "none"))
+questions = [l.split(" ") for l in read("resolver.log").splitlines() if re.search(sys.argv[3], l)]
+answered = lambda verdict: {q[2].rstrip(".").lower() for q in questions if q[3] == verdict}
+allowed, refused = answered("allowed"), answered("refused")
+print("refused: " + (", ".join(sorted(h for h in refused if h not in stub and "." in h)) or "none"))
 print("firewall stopped: %d" % len([l for l in read("events.jsonl").splitlines() if l.strip()]))
 log = "".join(open(f, errors="replace").read() for f in glob.glob(os.path.join(run, "build-*.log")))
 fetched = set(re.findall(sys.argv[2], log))
 for d in domains:
-    print("opened %s: %s" % (d, "downloaded from" if d in fetched else "resolved" if d in asked else "unused"))
+    print("opened %s: %s" % (d, "downloaded from" if d in fetched else "resolved" if d.lower() in allowed else "unused"))
 PY
 tee -a "$RUN/summary.txt" <"$RUN/hosts.txt"
 # The reference runs no tests, so a stop in them is sorted against the reference by whoever reads this.
