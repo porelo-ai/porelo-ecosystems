@@ -1,22 +1,16 @@
 package org.fuin.porelo.ecosystem.maven;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
-import java.util.function.Consumer;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.Origin;
 import org.fuin.porelo.ecosystem.shared.Place;
 import org.fuin.porelo.ecosystem.shared.Unplaced;
+import org.fuin.porelo.ecosystem.shared.Workflows;
 
 /**
  * A settings file inside the checkout that the checkout's own build uses: named by {@code -s} in
@@ -27,8 +21,6 @@ import org.fuin.porelo.ecosystem.shared.Unplaced;
  */
 final class OwnSettings {
     static final String KEY = "extension.ownSettings";
-    private static final String WORKFLOWS = ".github/workflows";
-    private static final int MAX_BYTES = 1024 * 1024;
     private static final String CONFIG_NOTE =
             "every build reads the settings file checked in here, and its hosts are opened";
     static final String NOT_FOLLOWED =
@@ -68,10 +60,20 @@ final class OwnSettings {
                     List.of());
         }
         WorkflowSteps reading = new WorkflowSteps(checkout);
-        List<Path> workflows = workflows(checkout, reading::note);
+        List<Path> workflows;
+        try {
+            workflows = Workflows.files(checkout);
+        } catch (IOException e) {
+            return new Answer(
+                    Optional.empty(),
+                    List.of(
+                            note(
+                                    "this directory cannot be read" + NOT_FOLLOWED,
+                                    Workflows.FOLDER)));
+        }
         for (Path workflow : workflows) {
             String file = checkout.relativize(workflow).toString();
-            if (!ownFile(checkout, workflow)) {
+            if (!Workflows.inCheckout(checkout, workflow)) {
                 reading.note(
                         note(
                                 "this workflow lies outside the checkout, by a link" + NOT_FOLLOWED,
@@ -119,50 +121,5 @@ final class OwnSettings {
             return Optional.empty();
         }
         return Optional.of(checkout.relativize(file).toString());
-    }
-
-    // The workflow files in name order: files and links, never a directory named like one.
-    private static List<Path> workflows(Path checkout, Consumer<Unplaced> notes) {
-        Path directory = checkout.resolve(WORKFLOWS);
-        List<Path> found = new ArrayList<>();
-        if (!Files.isDirectory(directory)) {
-            return found;
-        }
-        try (DirectoryStream<Path> files = Files.newDirectoryStream(directory)) {
-            for (Path file : files) {
-                String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
-                boolean workflow =
-                        Files.isSymbolicLink(file)
-                                || Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS);
-                if (workflow && (name.endsWith(".yml") || name.endsWith(".yaml"))) {
-                    found.add(file);
-                }
-            }
-        } catch (IOException e) {
-            notes.accept(note("this directory cannot be read" + NOT_FOLLOWED, WORKFLOWS));
-            return List.of();
-        }
-        found.sort(null);
-        return found;
-    }
-
-    // A regular file whose real place is inside the checkout's.
-    private static boolean ownFile(Path checkout, Path file) {
-        try {
-            return Files.isRegularFile(file) && file.toRealPath().startsWith(checkout.toRealPath());
-        } catch (IOException e) {
-            return false;
-        }
-    }
-
-    static Optional<String> text(Path file) {
-        try (InputStream in = Files.newInputStream(file)) {
-            byte[] bytes = in.readNBytes(MAX_BYTES + 1);
-            return bytes.length > MAX_BYTES
-                    ? Optional.empty()
-                    : Optional.of(new String(bytes, StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            return Optional.empty();
-        }
     }
 }

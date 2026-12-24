@@ -74,7 +74,10 @@ class ShfmtDownloadsTest {
                 .as("exactly the version pinned, for the image's machine")
                 .isEqualTo(
                         new ToolDownload(
-                                "3.12.0", DOWNLOAD + "3.12.0/shfmt_v3.12.0_linux_amd64", DIGEST));
+                                "3.12.0",
+                                DOWNLOAD + "3.12.0/shfmt_v3.12.0_linux_amd64",
+                                DIGEST,
+                                JdkDownloads.HOSTS));
     }
 
     @Test

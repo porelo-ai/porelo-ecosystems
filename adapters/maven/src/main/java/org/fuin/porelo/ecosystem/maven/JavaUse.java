@@ -29,6 +29,9 @@ import org.jspecify.annotations.Nullable;
 
 /** The Java release a build asks for, from all its poms state together, and the JDK package. */
 final class JavaUse {
+    /** The adapter's own: what another adapter reads of the same checkout may differ. */
+    static final String KEY = "maven.java.version";
+
     // The JDKs Ubuntu 24.04, Porelo's default image, packages, as measured; a JDK compiles older
     // releases.
     private static final int HIGHEST_MAJOR = 9999;
@@ -95,7 +98,7 @@ final class JavaUse {
             Finding java =
                     Answers.unknown(
                             Finding.Part.TOOLS,
-                            "java.version",
+                            KEY,
                             unreadAt,
                             "no pom read asks for a Java release, and "
                                     + unread.what()
@@ -128,7 +131,7 @@ final class JavaUse {
             Finding none =
                     Answers.unknown(
                             Finding.Part.TOOLS,
-                            "java.version",
+                            KEY,
                             highest.place(),
                             "no JDK meets " + statedBy(needs));
             return floor == 0
@@ -143,10 +146,7 @@ final class JavaUse {
                         .orElse(javaStated.get(0));
         Finding java =
                 Answers.tool(
-                        "java.version",
-                        Integer.toString(major),
-                        binding.place(),
-                        "from " + binding.source());
+                        KEY, Integer.toString(major), binding.place(), "from " + binding.source());
         return List.of(java, jdkPackage(java, major, needs));
     }
 
@@ -231,7 +231,7 @@ final class JavaUse {
             javaUnknown =
                     Answers.unknown(
                             Finding.Part.TOOLS,
-                            "java.version",
+                            KEY,
                             place,
                             source + " is written as " + written + ", which nothing read fills in");
             return;
@@ -243,7 +243,7 @@ final class JavaUse {
             javaUnknown =
                     Answers.unknown(
                             Finding.Part.TOOLS,
-                            "java.version",
+                            KEY,
                             place,
                             source + " is written as " + written + ", which names no version");
         }

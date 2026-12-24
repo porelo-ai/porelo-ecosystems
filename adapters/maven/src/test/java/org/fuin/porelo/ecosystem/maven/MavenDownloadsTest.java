@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import org.fuin.porelo.ecosystem.shared.ToolDownload;
 import org.fuin.porelo.ecosystem.shared.ToolUnavailable;
 import org.junit.jupiter.api.Nested;
@@ -100,7 +101,8 @@ class MavenDownloadsTest {
                             new ToolDownload(
                                     version,
                                     DIST + version + "/apache-maven-" + version + "-bin.tar.gz",
-                                    SHA512));
+                                    SHA512,
+                                    Set.of("repo.maven.apache.org")));
         }
 
         @ParameterizedTest

@@ -3,13 +3,11 @@ package org.fuin.porelo.ecosystem.shared;
 import static org.fuin.porelo.ecosystem.shared.VendorJson.address;
 import static org.fuin.porelo.ecosystem.shared.VendorJson.asset;
 import static org.fuin.porelo.ecosystem.shared.VendorJson.githubDigest;
-import static org.fuin.porelo.ecosystem.shared.VendorJson.map;
 import static org.fuin.porelo.ecosystem.shared.VendorJson.text;
 
 import java.net.URI;
-import java.util.List;
-import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.fuin.porelo.forge.http.Route;
 
@@ -44,15 +42,15 @@ public final class ShfmtDownloads {
         if (!VERSION.matcher(version).matches()) {
             throw new ToolUnavailable("no plain version of shfmt: " + version);
         }
-        Map<?, ?> release = map(VendorJson.parse(fetch, RELEASE, URI.create(RELEASES + version)));
-        if (Boolean.TRUE.equals(release.get("prerelease"))
-                || Boolean.TRUE.equals(release.get("draft"))
-                || !(release.get("assets") instanceof List<?> assets)) {
+        JsonNode release = VendorJson.parse(fetch, RELEASE, URI.create(RELEASES + version));
+        if (release.at("prerelease").filter(JsonNode::isTrue).isPresent()
+                || release.at("draft").filter(JsonNode::isTrue).isPresent()
+                || release.at("assets").filter(JsonNode::isArray).isEmpty()) {
             throw new ToolUnavailable("shfmt names no stable release " + version);
         }
         String name = "shfmt_v" + version + "_linux_amd64";
-        Map<?, ?> binary =
-                asset(assets, name)
+        JsonNode binary =
+                asset(release, name)
                         .orElseThrow(
                                 () ->
                                         new ToolUnavailable(
@@ -61,15 +59,16 @@ public final class ShfmtDownloads {
                                                         + " holds no Linux x86-64 binary"));
         return new ToolDownload(
                 version,
-                text(binary.get("browser_download_url")),
-                githubDigest(binary).orElseGet(() -> fromSums(assets, name)));
+                text(binary, "browser_download_url"),
+                githubDigest(binary).orElseGet(() -> fromSums(release, name)),
+                Set.of("github.com"));
     }
 
     // A release before GitHub named digests lists them in one file beside the binaries.
-    private String fromSums(List<?> assets, String name) {
-        Optional<Map<?, ?>> sums = asset(assets, SUMS);
+    private String fromSums(JsonNode release, String name) {
+        Optional<JsonNode> sums = asset(release, SUMS);
         if (sums.isPresent()) {
-            String url = text(sums.get().get("browser_download_url"));
+            String url = text(sums.get(), "browser_download_url");
             if (url.startsWith("https://github.com/")) {
                 for (String line :
                         fetch.answer(VendorJson.GITHUB_DOWNLOAD, address(url)).lines().toList()) {

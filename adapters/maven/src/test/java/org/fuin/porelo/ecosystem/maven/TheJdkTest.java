@@ -91,7 +91,7 @@ class TheJdkTest extends DetectionCase {
     void isReadFromTheProperties(String name, String written, String answered) throws IOException {
         f.pom("pom.xml", project("child", properties(name, written)));
 
-        Finding java = only("java.version");
+        Finding java = only("maven.java.version");
 
         assertThat(java.value()).as("as a major version").isEqualTo(answered);
         assertThat(java.part()).isEqualTo(Finding.Part.TOOLS);
@@ -112,7 +112,7 @@ class TheJdkTest extends DetectionCase {
                                         "maven-compiler-plugin",
                                         "<configuration><release>11</release></configuration>")));
 
-        assertThat(only("java.version").value())
+        assertThat(only("maven.java.version").value())
                 .as("the compiler is told this one")
                 .isEqualTo("11");
     }
@@ -131,7 +131,7 @@ class TheJdkTest extends DetectionCase {
                           </plugin></plugins></pluginManagement></build>
                         """));
 
-        assertThat(only("java.version").value())
+        assertThat(only("maven.java.version").value())
                 .as("every jar build uses the compiler without listing it")
                 .isEqualTo("21");
     }
@@ -146,7 +146,9 @@ class TheJdkTest extends DetectionCase {
                                         + "<modules><module>a</module></modules>"))
                 .pom("a/pom.xml", project("a", properties("maven.compiler.release", "25")));
 
-        assertThat(only("java.version").value()).as("only that JDK builds both").isEqualTo("25");
+        assertThat(only("maven.java.version").value())
+                .as("only that JDK builds both")
+                .isEqualTo("25");
     }
 
     @Test
@@ -167,7 +169,7 @@ class TheJdkTest extends DetectionCase {
 
         assertThat(detect().findings())
                 .as("no build runs it, unlike the compiler")
-                .noneMatch(x -> x.key().equals("java.version"));
+                .noneMatch(x -> x.key().equals("maven.java.version"));
     }
 
     @Test
@@ -185,14 +187,14 @@ class TheJdkTest extends DetectionCase {
                                 </requireJavaVersion></rules></configuration>
                                 """)));
 
-        assertThat(only("java.version").value()).as("the range's start").isEqualTo("17");
+        assertThat(only("maven.java.version").value()).as("the range's start").isEqualTo("17");
     }
 
     @Test
     void aVersionFromTheMachineIsUnknownAndNamed() throws IOException {
         f.pom("pom.xml", project("child", properties("maven.compiler.release", "${env.JDK}")));
 
-        Finding java = only("java.version");
+        Finding java = only("maven.java.version");
 
         assertThat(java.unknown()).as("never guessed").isTrue();
         assertThat(java.value()).isEmpty();
@@ -205,6 +207,6 @@ class TheJdkTest extends DetectionCase {
 
         assertThat(detect().findings())
                 .as("no version is made up")
-                .noneMatch(x -> x.key().equals("java.version"));
+                .noneMatch(x -> x.key().equals("maven.java.version"));
     }
 }

@@ -94,8 +94,7 @@ final class SystemPackages {
             for (String name : PACKAGES.getOrDefault(plugin.getKey(), List.of())) {
                 packages.putIfAbsent(
                         name,
-                        Answers.tool(
-                                "package." + name,
+                        Answers.imagePackage(
                                 name,
                                 places.of(plugin.getLocation("")),
                                 plugin.getArtifactId() + " runs it"));
@@ -194,8 +193,7 @@ final class SystemPackages {
         }
         packages.putIfAbsent(
                 name,
-                Answers.tool(
-                        "package." + name,
+                Answers.imagePackage(
                         name,
                         place,
                         "exec-maven-plugin runs " + program + ", which this package installs"));

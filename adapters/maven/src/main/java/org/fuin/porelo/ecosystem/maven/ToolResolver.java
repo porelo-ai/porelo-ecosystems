@@ -6,10 +6,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.JdkDownloads;
+import org.fuin.porelo.ecosystem.shared.JdkLines;
 import org.fuin.porelo.ecosystem.shared.JdkPin;
 import org.fuin.porelo.ecosystem.shared.ShfmtDownloads;
 import org.fuin.porelo.ecosystem.shared.ToolDownload;
@@ -34,8 +37,7 @@ final class ToolResolver {
             Pattern.compile("https://[A-Za-z0-9.-]+(:(\\d{1,5}))?(/[A-Za-z0-9._~/+-]*)?");
     private static final int HIGHEST_PORT = 65_535;
 
-    // Porelo joins run.<name> in the order of the names: the JDK's lines before GraalVM's.
-    private static final String JAVA_LINES = "run.1-java";
+    private static final String JAVA = JavaUse.KEY;
     private static final String PIN = "jdk.pin.";
     private static final Predicate<Finding> JDK_PACKAGES =
             f ->
@@ -56,7 +58,7 @@ final class ToolResolver {
     /** Answers what replaces {@code findings}. */
     List<Finding> resolve(List<Finding> findings) {
         List<Finding> all = new ArrayList<>(findings);
-        Optional<Finding> java = find(findings, "java.version");
+        Optional<Finding> java = find(findings, JAVA);
         boolean noMajor =
                 java.filter(f -> !f.unknown() && !MAJOR.matcher(f.value()).matches()).isPresent();
         int major = noMajor ? NO_JAVA_ASKED : askedJava(findings);
@@ -73,7 +75,7 @@ final class ToolResolver {
                 && pinned != Pinned.GRAALVM
                 && !noMajor
                 && !javaContradicts(all)) {
-            if (find(all, JAVA_LINES).isPresent()) {
+            if (JdkLines.anyUnpacked(all)) {
                 resolveGraalvm(all, major);
             } else {
                 // Its java would stand first on the path, before the distribution's JDK.
@@ -95,36 +97,22 @@ final class ToolResolver {
         try {
             ToolDownload shfmt = shfmts.shfmt(asked.value());
             all.add(
-                    line(
+                    Answers.line(
                             asked,
                             "run.4-shfmt",
                             ToolLines.installProgram("shfmt", shfmt),
                             "shfmt " + shfmt.version() + ", the version Spotless is pinned to"));
         } catch (ToolUnavailable e) {
-            // A distribution's shfmt is another version, which Spotless refuses; an unknown holds
-            // no value, so the version asked stays in the note.
-            all.replaceAll(
-                    f ->
-                            f.key().equals("shfmt.version")
-                                    ? new Finding(
-                                            f.part(),
-                                            f.key(),
-                                            "",
-                                            f.file(),
-                                            f.line(),
-                                            f.origin(),
-                                            true,
-                                            f.note()
-                                                    + "; shfmt "
-                                                    + asked.value()
-                                                    + " was asked, and not found: "
-                                                    + e.getMessage())
-                                    : f);
+            // A distribution's shfmt is another version, which Spotless refuses.
+            replace(
+                    all,
+                    f -> f.key().equals("shfmt.version"),
+                    f -> Answers.notFound(f, "shfmt " + asked.value(), e, true));
         }
     }
 
     private static int askedJava(List<Finding> findings) {
-        return find(findings, "java.version")
+        return find(findings, JAVA)
                 .filter(f -> !f.unknown())
                 .map(f -> Integer.parseInt(f.value()))
                 .orElse(NO_JAVA_ASKED);
@@ -181,12 +169,11 @@ final class ToolResolver {
         JdkPin pin = only.getValue();
         String where = at.note();
         all.removeIf(JDK_PACKAGES);
-        all.add(line(at, JAVA_LINES, ToolLines.install("java", pin.download()), where));
-        for (String name : List.of("JAVA_HOME", "JDK_HOME", "JRE_HOME")) {
-            all.add(line(at, "env." + name, "/opt/java", where));
-        }
+        String folder = JdkLines.pinned(pin.vendor(), pin.download().version());
+        all.add(JdkLines.unpacked(at, folder, pin.download(), where));
+        all.addAll(JdkLines.home(at, folder, where));
         if (pin.vendor().equals("GraalVM")) {
-            all.add(line(at, "env.GRAALVM_HOME", "/opt/java", where));
+            all.add(Answers.line(at, "env.GRAALVM_HOME", "/opt/" + folder, where));
             return Pinned.GRAALVM;
         }
         return Pinned.JDK;
@@ -223,10 +210,9 @@ final class ToolResolver {
             all.removeIf(packages);
             Finding at = anchor.get();
             String where = "Temurin " + jdk.version() + " for Java " + major;
-            all.add(line(at, JAVA_LINES, ToolLines.install("java", jdk), where));
-            for (String name : List.of("JAVA_HOME", "JDK_HOME", "JRE_HOME")) {
-                all.add(line(at, "env." + name, "/opt/java", where));
-            }
+            String folder = JdkLines.newest("Temurin", major);
+            all.add(JdkLines.unpacked(at, folder, jdk, where));
+            all.addAll(JdkLines.home(at, folder, where));
         } catch (ToolUnavailable e) {
             if (e.openJdk()) {
                 // A distribution's package of that release is no less open, and its version is not
@@ -241,7 +227,7 @@ final class ToolResolver {
 
     // Limits no JDK meets name no JDK to fetch: Detect's unknown stands.
     private static boolean javaContradicts(List<Finding> all) {
-        return find(all, "java.version").filter(Finding::unknown).isPresent();
+        return find(all, JAVA).filter(Finding::unknown).isPresent();
     }
 
     private void resolveMaven(List<Finding> all) {
@@ -258,8 +244,8 @@ final class ToolResolver {
                     "Maven "
                             + maven.version()
                             + mirror.map(m -> ", through mirror " + m.id()).orElse("");
-            all.add(line(at, "run.3-maven", ToolLines.install("maven", maven), where));
-            all.add(line(at, "env.MAVEN_HOME", "/opt/maven", where));
+            all.add(Answers.line(at, "run.3-maven", ToolLines.install("maven", maven), where));
+            all.add(Answers.line(at, "env.MAVEN_HOME", "/opt/maven", where));
         } catch (ToolUnavailable e) {
             noted(all, packages, ("Maven " + range).strip(), e, false);
         }
@@ -317,8 +303,11 @@ final class ToolResolver {
         try {
             ToolDownload graalvm = jdks.graalvm(major);
             String where = "GraalVM " + graalvm.version() + " for Java " + major;
-            all.add(line(at, "run.2-graalvm", ToolLines.installBeside("graalvm", graalvm), where));
-            all.add(line(at, "env.GRAALVM_HOME", "/opt/graalvm", where));
+            String folder = JdkLines.newest("GraalVM", major);
+            all.add(JdkLines.unpacked(at, folder, graalvm, where));
+            // After the project's JDK is linked, so that one's java stays the first.
+            all.add(JdkLines.beside(at, folder, where));
+            all.add(Answers.line(at, "env.GRAALVM_HOME", "/opt/" + folder, where));
         } catch (ToolUnavailable e) {
             // No package stands in for it, so it is left unknown.
             noted(
@@ -336,28 +325,12 @@ final class ToolResolver {
             String asked,
             ToolUnavailable why,
             boolean unknown) {
-        all.replaceAll(
-                f ->
-                        which.test(f)
-                                ? new Finding(
-                                        f.part(),
-                                        f.key(),
-                                        f.value(),
-                                        f.file(),
-                                        f.line(),
-                                        f.origin(),
-                                        unknown || f.unknown(),
-                                        f.note()
-                                                + "; "
-                                                + asked
-                                                + " was asked, and not found: "
-                                                + why.getMessage())
-                                : f);
+        replace(all, which, f -> Answers.notFound(f, asked, why, unknown));
     }
 
-    private static Finding line(Finding at, String key, String value, String note) {
-        return new Finding(
-                Finding.Part.TOOLS, key, value, at.file(), at.line(), at.origin(), false, note);
+    private static void replace(
+            List<Finding> all, Predicate<Finding> which, UnaryOperator<Finding> by) {
+        all.replaceAll(f -> which.test(f) ? by.apply(f) : f);
     }
 
     private static Optional<Finding> find(List<Finding> findings, String key) {

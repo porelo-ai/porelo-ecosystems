@@ -8,7 +8,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -66,13 +65,15 @@ final class VendorRefused extends IOException {
     // A page of HTML says nothing that fits a line.
     private static String words(HttpHeaders headers, String body) {
         if (body.stripLeading().startsWith("{")) {
-            Map<?, ?> answer = VendorJson.object(body);
-            for (String name : new String[] {"message", "errorMessage"}) {
-                if (answer.get(name) instanceof String text) {
-                    return text;
-                }
+            try {
+                JsonNode answer = JsonNode.parse(body);
+                return answer.at("message")
+                        .flatMap(JsonNode::text)
+                        .or(() -> answer.at("errorMessage").flatMap(JsonNode::text))
+                        .orElse("");
+            } catch (IOException e) {
+                return "";
             }
-            return "";
         }
         return headers.firstValue("Content-Type").orElse("").startsWith("text/plain")
                 ? body.lines().filter(line -> !line.isBlank()).findFirst().orElse("")

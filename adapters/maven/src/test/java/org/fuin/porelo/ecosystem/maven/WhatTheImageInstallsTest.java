@@ -72,7 +72,7 @@ class WhatTheImageInstallsTest extends DetectionCase {
                 "pom.xml",
                 project("child", properties("maven.compiler.release", "17") + requireJava("25")));
 
-        assertThat(only("java.version").value())
+        assertThat(only("maven.java.version").value())
                 .as("the build asks for this JDK, the release only for its bytecode")
                 .isEqualTo("25");
     }
@@ -110,7 +110,7 @@ class WhatTheImageInstallsTest extends DetectionCase {
                         "child",
                         properties("maven.compiler.release", "21") + requireJava("[11,17)")));
 
-        assertThat(only("java.version").unknown())
+        assertThat(only("maven.java.version").unknown())
                 .as("no JDK at all meets both, so none may read as asked for")
                 .isTrue();
     }
@@ -123,7 +123,7 @@ class WhatTheImageInstallsTest extends DetectionCase {
                         "child",
                         properties("maven.compiler.release", "11") + requireJava("(,8],[21,)")));
 
-        assertThat(only("java.version").value()).as("11 falls in the gap").isEqualTo("21");
+        assertThat(only("maven.java.version").value()).as("11 falls in the gap").isEqualTo("21");
     }
 
     @Test
@@ -177,7 +177,7 @@ class WhatTheImageInstallsTest extends DetectionCase {
                                         + "<modules><module>m</module></modules>"))
                 .pom("m/pom.xml", project("m", requireJava("(,8],[21,)")));
 
-        assertThat(only("java.version").file())
+        assertThat(only("maven.java.version").file())
                 .as("a person looks where the limit stands")
                 .isEqualTo("m/pom.xml");
         assertThat(only("package.openjdk-21-jdk-headless").file()).isEqualTo("m/pom.xml");
@@ -220,7 +220,7 @@ class WhatTheImageInstallsTest extends DetectionCase {
                         </build>
                         """));
 
-        assertThat(only("java.version").value())
+        assertThat(only("maven.java.version").value())
                 .as("the model read holds pluginManagement apart; the build runs this rule")
                 .isEqualTo("21");
     }
@@ -233,7 +233,7 @@ class WhatTheImageInstallsTest extends DetectionCase {
                         "child",
                         properties("maven.compiler.release", "17") + requireJava("${env.JDK}")));
 
-        assertThat(only("java.version").value()).as("what is known stays").isEqualTo("17");
+        assertThat(only("maven.java.version").value()).as("what is known stays").isEqualTo("17");
         assertThat(only("java.unread").note())
                 .as("the JDK chosen may still be too low")
                 .contains("${env.JDK}");
@@ -279,7 +279,7 @@ class WhatTheImageInstallsTest extends DetectionCase {
     void aVersionThatNamesNoJdkIsUnknownAndNeverGuessed(String written) throws IOException {
         f.pom("pom.xml", project("child", requireJava(written)));
 
-        assertThat(only("java.version").unknown())
+        assertThat(only("maven.java.version").unknown())
                 .as("neither a crash nor a default JDK that reads as asked for")
                 .isTrue();
         assertThat(detect().findings())
@@ -325,7 +325,7 @@ class WhatTheImageInstallsTest extends DetectionCase {
                         project("above", properties("maven.compiler.release", "25")))
                 .pom("pom.xml", project("child", Fixture.parent("above", "")));
 
-        assertThat(only("java.version").origin())
+        assertThat(only("maven.java.version").origin())
                 .as("another machine may hold another parent, or none")
                 .isEqualTo(Finding.Origin.MACHINE);
         assertThat(only("package.openjdk-25-jdk-headless").origin())
@@ -337,7 +337,7 @@ class WhatTheImageInstallsTest extends DetectionCase {
     void aParentNotFoundMayAskARelease() throws IOException {
         f.pom("pom.xml", project("child", Fixture.parent("absent", "")));
 
-        assertThat(only("java.version").unknown())
+        assertThat(only("maven.java.version").unknown())
                 .as("the parent may name one, so nothing says none is asked")
                 .isTrue();
     }
@@ -354,7 +354,7 @@ class WhatTheImageInstallsTest extends DetectionCase {
         assertThat(List.of(jdk.file(), jdk.line()))
                 .as("beside the parent that would say which")
                 .isEqualTo(List.of(parent.file(), parent.line()));
-        assertThat(List.of(only("java.version").file(), only("java.version").line()))
+        assertThat(List.of(only("maven.java.version").file(), only("maven.java.version").line()))
                 .as("the unknown release stands there too")
                 .isEqualTo(List.of(parent.file(), parent.line()));
         assertThat(jdk.note()).as("says what it stands in for").contains("org.example:absent:1");
@@ -365,7 +365,7 @@ class WhatTheImageInstallsTest extends DetectionCase {
         f.pom("pom.xml", project("child", "<modules><module>m</module></modules>"))
                 .pom("m/pom.xml", "<project><broken");
 
-        assertThat(only("java.version").unknown())
+        assertThat(only("maven.java.version").unknown())
                 .as("the module may name one, so nothing says none is asked")
                 .isTrue();
         assertThat(standIn().unknown()).as("Maven still needs a JDK").isFalse();
@@ -401,7 +401,7 @@ class WhatTheImageInstallsTest extends DetectionCase {
     void aReleaseNothingFillsInStillGetsAJdk() throws IOException {
         f.pom("pom.xml", project("child", properties("maven.compiler.release", "${unset}")));
 
-        assertThat(only("java.version").unknown()).as("the release stays unknown").isTrue();
+        assertThat(only("maven.java.version").unknown()).as("the release stays unknown").isTrue();
         assertThat(standIn().unknown()).as("Maven still needs a JDK").isFalse();
     }
 

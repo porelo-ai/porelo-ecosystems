@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.VendorHttp;
+import org.fuin.porelo.ecosystem.shared.Vendors;
 import org.fuin.porelo.forge.http.HttpObserver;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
@@ -36,14 +37,15 @@ class MavenEcosystemResolveTest {
         List<LimitFactors> handed = new ArrayList<>();
 
         new MavenEcosystem(
-                        name -> null,
-                        (proxies, limits) -> {
-                            handed.add(limits);
-                            return (route, uri) -> {
-                                throw new IOException("offline");
-                            };
-                        },
-                        LimitFactors.DEFAULT)
+                        new Vendors(
+                                name -> null,
+                                (proxies, limits) -> {
+                                    handed.add(limits);
+                                    return (route, uri) -> {
+                                        throw new IOException("offline");
+                                    };
+                                },
+                                LimitFactors.DEFAULT))
                 .withLimits(slow)
                 .resolve(NOWHERE, NOWHERE, ASKED);
 
@@ -66,14 +68,15 @@ class MavenEcosystemResolveTest {
         List<Map<String, String>> handed = new ArrayList<>();
 
         new MavenEcosystem(
-                        environment::get,
-                        (given, limits) -> {
-                            handed.add(given);
-                            return (route, uri) -> {
-                                throw new IOException("offline");
-                            };
-                        },
-                        LimitFactors.DEFAULT)
+                        new Vendors(
+                                environment::get,
+                                (given, limits) -> {
+                                    handed.add(given);
+                                    return (route, uri) -> {
+                                        throw new IOException("offline");
+                                    };
+                                },
+                                LimitFactors.DEFAULT))
                 .resolve(NOWHERE, NOWHERE, ASKED);
 
         assertThat(handed)
@@ -88,14 +91,15 @@ class MavenEcosystemResolveTest {
 
         List<Finding> answered =
                 new MavenEcosystem(
-                                environment::get,
-                                (proxies, limits) ->
-                                        new VendorHttp(
-                                                "porelo-ecosystem-maven",
-                                                proxies,
-                                                limits,
-                                                HttpObserver.NONE),
-                                LimitFactors.DEFAULT)
+                                new Vendors(
+                                        environment::get,
+                                        (proxies, limits) ->
+                                                new VendorHttp(
+                                                        "porelo-ecosystem-maven",
+                                                        proxies,
+                                                        limits,
+                                                        HttpObserver.NONE),
+                                        LimitFactors.DEFAULT))
                         .resolve(NOWHERE, NOWHERE, ASKED);
 
         assertThat(answered)

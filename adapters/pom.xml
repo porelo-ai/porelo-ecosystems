@@ -28,6 +28,8 @@
         <porelo-forge-http.version>0.1.0-SNAPSHOT</porelo-forge-http.version>
         <porelo-telemetry.version>0.1.0-SNAPSHOT</porelo-telemetry.version>
         <porelo-contracts.version>0.1.0-SNAPSHOT</porelo-contracts.version>
+        <!-- One TOML reader for the adapters whose build tool writes it, declared by each of them alone. -->
+        <tomlj.version>1.1.1</tomlj.version>
         <jdeb.version>1.14</jdeb.version>
         <!-- The build's run number: a snapshot's package is <version>~snapshot.<run>, below its release and above the
              run before, or apt and dnf would never offer a newer build. -->

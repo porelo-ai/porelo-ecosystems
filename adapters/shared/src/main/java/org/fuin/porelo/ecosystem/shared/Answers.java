@@ -45,6 +45,53 @@ public final class Answers {
         return finding(part, key, "", place, true, note);
     }
 
+    /**
+     * A package of the image, whose value is its name, so that two adapters asking for it agree.
+     *
+     * @param name the package's name
+     * @param place where it is asked for
+     * @param note what the person reads beside it
+     * @return the finding
+     */
+    public static Finding imagePackage(String name, Place place, String note) {
+        return tool("package." + name, name, place, note);
+    }
+
+    /**
+     * A value of the tools part that follows from another finding and stands where that one does.
+     *
+     * @param at the finding it follows from
+     * @param key its key
+     * @param value its value
+     * @param note what the person reads beside it
+     * @return the finding
+     */
+    public static Finding line(Finding at, String key, String value, String note) {
+        return new Finding(
+                Finding.Part.TOOLS, key, value, at.file(), at.line(), at.origin(), false, note);
+    }
+
+    /**
+     * A finding whose tool the vendor gave no usable answer for, saying what was asked and why.
+     *
+     * @param at the finding
+     * @param asked what was asked
+     * @param why why there is none
+     * @param unknown whether the finding is left unknown, with no value
+     * @return the finding in its place
+     */
+    public static Finding notFound(Finding at, String asked, ToolUnavailable why, boolean unknown) {
+        return new Finding(
+                at.part(),
+                at.key(),
+                unknown ? "" : at.value(),
+                at.file(),
+                at.line(),
+                at.origin(),
+                unknown || at.unknown(),
+                at.note() + "; " + asked + " was asked, and not found: " + why.getMessage());
+    }
+
     private static Finding finding(
             Finding.Part part,
             String key,

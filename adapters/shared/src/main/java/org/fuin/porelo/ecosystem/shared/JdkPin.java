@@ -47,13 +47,17 @@ public record JdkPin(String vendor, int major, ToolDownload download) {
             int major = JdkDownloads.graalvmMajor(graalvm);
             String version = graalvm.group("version");
             Java4Shell.refuseOpen("GraalVM CE", major, graalvm.group("release"), version);
-            return new JdkPin("GraalVM", major, new ToolDownload(version, url, hex));
+            return new JdkPin(
+                    "GraalVM", major, new ToolDownload(version, url, hex, JdkDownloads.HOSTS));
         }
         Matcher temurin = TEMURIN.matcher(name);
         if (temurin.matches()) {
             int major = Integer.parseInt(temurin.group(1));
             Java4Shell.refuseOpen("Temurin", major, null, temurin.group(2));
-            return new JdkPin("Temurin", major, new ToolDownload(temurin.group(2), url, hex));
+            return new JdkPin(
+                    "Temurin",
+                    major,
+                    new ToolDownload(temurin.group(2), url, hex, JdkDownloads.HOSTS));
         }
         throw new ToolUnavailable("its file name " + name + " is no GraalVM CE or Temurin archive");
     }

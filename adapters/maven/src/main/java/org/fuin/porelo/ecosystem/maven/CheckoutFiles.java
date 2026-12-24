@@ -1,7 +1,5 @@
 package org.fuin.porelo.ecosystem.maven;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -11,6 +9,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.Answers;
+import org.fuin.porelo.ecosystem.shared.BoundedFile;
+import org.fuin.porelo.ecosystem.shared.HostUrl;
 import org.fuin.porelo.ecosystem.shared.Origin;
 import org.fuin.porelo.ecosystem.shared.Place;
 import org.jspecify.annotations.Nullable;
@@ -66,8 +66,7 @@ final class CheckoutFiles {
         Place place = new Place(WRAPPER, wrapper.urlLine(), Origin.CHECKOUT);
         if (wrapper.onlyScript() && wrapper.checksDigest() && url.endsWith(".zip")) {
             wrapperPackages.add(
-                    Answers.tool(
-                            "package.unzip",
+                    Answers.imagePackage(
                             "unzip",
                             place,
                             "without it the wrapper fetches a tarball, which fails the digest of"
@@ -95,7 +94,10 @@ final class CheckoutFiles {
     }
 
     private void readJvmConfig() {
-        List<String> lines = lines(checkout.resolve(JVM_CONFIG));
+        List<String> lines =
+                BoundedFile.text(checkout.resolve(JVM_CONFIG), BoundedFile.BY_HAND)
+                        .map(text -> text.lines().toList())
+                        .orElse(List.of());
         for (int i = 0; i < lines.size(); i++) {
             Matcher heap = TestMemory.HEAP.matcher(lines.get(i));
             if (heap.find()) {
@@ -106,17 +108,6 @@ final class CheckoutFiles {
                                 new Place(JVM_CONFIG, i + 1, Origin.CHECKOUT),
                                 "the heap Maven itself runs with"));
             }
-        }
-    }
-
-    private static List<String> lines(Path file) {
-        if (!Files.isRegularFile(file)) {
-            return List.of();
-        }
-        try {
-            return Files.readAllLines(file, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            return List.of();
         }
     }
 }

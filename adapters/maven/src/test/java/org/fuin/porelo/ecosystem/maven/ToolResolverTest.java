@@ -91,7 +91,7 @@ class ToolResolverTest {
     @Test
     void theNoteOfAToolNotFoundSaysWhatTheVendorAnswered() {
         asked.add(finding("package.openjdk-21-jdk-headless", "openjdk-21-jdk-headless", false));
-        asked.add(finding("java.version", "21", false));
+        asked.add(finding("maven.java.version", "21", false));
         String said = "api.adoptium.net answered 429: too many; asked to wait 30 s";
         VendorFetch refusing =
                 new VendorFetch() {
@@ -118,7 +118,7 @@ class ToolResolverTest {
 
     @Test
     void theJdkPackageGivesWayToItsExactLinesAndPaths() {
-        asked.add(finding("java.version", "21", false));
+        asked.add(finding("maven.java.version", "21", false));
         asked.add(finding("package.openjdk-21-jdk-headless", "openjdk-21-jdk-headless", false));
         temurin(21);
 
@@ -127,20 +127,24 @@ class ToolResolverTest {
         assertThat(all)
                 .as("the package would be a second JDK")
                 .noneMatch(f -> f.key().startsWith("package."));
-        assertThat(only(all, "run.1-java").value())
+        assertThat(only(all, "run.1-java-21").value())
                 .as("the vendor's own")
                 .contains("https://github.com/j21.tgz");
-        assertThat(only(all, "run.1-java").note()).as("names what it fetched").contains("21.0.6+8");
+        assertThat(only(all, "run.1-java-21").note())
+                .as("names what it fetched")
+                .contains("21.0.6+8");
         assertThat(only(all, "env.JAVA_HOME").value())
                 .as("a build's plugin may need it")
-                .isEqualTo("/opt/java");
+                .isEqualTo("/opt/java-21");
         assertThat(only(all, "env.JDK_HOME").value())
                 .as("what else may read")
-                .isEqualTo("/opt/java");
+                .isEqualTo("/opt/java-21");
         assertThat(only(all, "env.JRE_HOME").value())
                 .as("what else may read")
-                .isEqualTo("/opt/java");
-        assertThat(only(all, "java.version").value()).as("what was asked stays").isEqualTo("21");
+                .isEqualTo("/opt/java-21");
+        assertThat(only(all, "maven.java.version").value())
+                .as("what was asked stays")
+                .isEqualTo("21");
     }
 
     @Test
@@ -148,14 +152,14 @@ class ToolResolverTest {
         asked.add(finding("package.default-jdk-headless", "default-jdk-headless", false));
         temurin(25);
 
-        assertThat(only(resolver.resolve(asked), "run.1-java").value())
+        assertThat(only(resolver.resolve(asked), "run.1-java-25").value())
                 .as("Maven runs on a JDK")
                 .contains("j25.tgz");
     }
 
     @Test
     void aVendorsFailureKeepsThePackageAndSaysWhatWasAsked() {
-        asked.add(finding("java.version", "21", false));
+        asked.add(finding("maven.java.version", "21", false));
         asked.add(finding("package.openjdk-21-jdk-headless", "openjdk-21-jdk-headless", false));
 
         Finding kept = only(resolver.resolve(asked), "package.openjdk-21-jdk-headless");
@@ -171,19 +175,19 @@ class ToolResolverTest {
 
     @Test
     void limitsNoJdkMeetsFetchNoGraalvmEither() {
-        asked.add(finding("java.version", "", true));
+        asked.add(finding("maven.java.version", "", true));
         asked.add(finding("package.openjdk-21-jdk-headless", "", true));
         asked.add(finding("graalvm.version", "", false));
         graalvm(25);
 
         assertThat(resolver.resolve(asked))
                 .as("no JDK is known to take a GraalVM for")
-                .noneMatch(f -> f.key().equals("run.2-graalvm"));
+                .noneMatch(f -> f.key().startsWith("run.2-graalvm"));
     }
 
     @Test
     void aJavaThatIsNoMajorFetchesNothingForIt() {
-        asked.add(finding("java.version", "1.8", false));
+        asked.add(finding("maven.java.version", "1.8", false));
         asked.add(finding("package.openjdk-8-jdk-headless", "openjdk-8-jdk-headless", false));
         temurin(25);
 
@@ -194,7 +198,7 @@ class ToolResolverTest {
 
     @Test
     void aGraalvmNotFoundIsSaidAsUnknown() {
-        asked.add(finding("java.version", "21", false));
+        asked.add(finding("maven.java.version", "21", false));
         asked.add(finding("package.openjdk-21-jdk-headless", "x", false));
         asked.add(finding("graalvm.version", "", false));
         temurin(21);
@@ -207,7 +211,7 @@ class ToolResolverTest {
 
     @Test
     void aMavenWithNoRangeReadsPlainlyWhenNotFound() {
-        asked.add(finding("java.version", "21", false));
+        asked.add(finding("maven.java.version", "21", false));
         asked.add(finding("package.openjdk-21-jdk-headless", "x", false));
         asked.add(finding("package.maven", "maven", false));
         temurin(21);
@@ -219,7 +223,7 @@ class ToolResolverTest {
 
     @Test
     void limitsNoJdkMeetsFetchNothing() {
-        asked.add(finding("java.version", "", true));
+        asked.add(finding("maven.java.version", "", true));
         asked.add(finding("package.openjdk-21-jdk-headless", "", true));
         temurin(25);
 
@@ -353,7 +357,7 @@ class ToolResolverTest {
 
     @Test
     void oneVendorsFailureCostsOnlyItsTool() {
-        asked.add(finding("java.version", "21", false));
+        asked.add(finding("maven.java.version", "21", false));
         asked.add(finding("package.openjdk-21-jdk-headless", "x", false));
         asked.add(finding("package.maven", "maven", false));
         asked.add(finding("graalvm.version", "", false));
@@ -364,15 +368,15 @@ class ToolResolverTest {
 
         assertThat(all)
                 .as("GitHub's limit leaves Java and Maven exact")
-                .anyMatch(f -> f.key().equals("run.1-java"))
+                .anyMatch(f -> f.key().equals("run.1-java-21"))
                 .anyMatch(f -> f.key().equals("run.3-maven"))
-                .noneMatch(f -> f.key().equals("run.2-graalvm"));
+                .noneMatch(f -> f.key().startsWith("run.2-graalvm"));
         assertThat(only(all, "graalvm.version").note()).as("said").contains("GraalVM for Java 21");
     }
 
     @Test
     void aNativeBuildGetsGraalvmBesideItsJdk() {
-        asked.add(finding("java.version", "25", false));
+        asked.add(finding("maven.java.version", "25", false));
         asked.add(finding("package.openjdk-25-jdk-headless", "x", false));
         asked.add(finding("graalvm.version", "", false));
         temurin(25);
@@ -380,19 +384,21 @@ class ToolResolverTest {
 
         List<Finding> all = resolver.resolve(asked);
 
-        assertThat(only(all, "run.2-graalvm").value())
+        assertThat(only(all, "run.2-graalvm-25").value())
                 .as("only what it adds goes on the path")
                 .contains("[ -e /usr/local/bin/");
-        assertThat(only(all, "env.GRAALVM_HOME").value()).as("its home").isEqualTo("/opt/graalvm");
+        assertThat(only(all, "env.GRAALVM_HOME").value())
+                .as("its home")
+                .isEqualTo("/opt/graalvm-25");
         assertThat(only(all, "env.JAVA_HOME").value())
                 .as("the project's JDK stays")
-                .isEqualTo("/opt/java");
+                .isEqualTo("/opt/java-25");
     }
 
     /** Harm prevented: GraalVM's java stands on the path before the distribution's JDK. */
     @Test
     void noGraalvmIsFetchedBesideAJdkThatWasNot() {
-        asked.add(finding("java.version", "21", false));
+        asked.add(finding("maven.java.version", "21", false));
         asked.add(finding("package.openjdk-21-jdk-headless", "openjdk-21-jdk-headless", false));
         asked.add(finding("graalvm.version", "", false));
         graalvm(21);
@@ -421,7 +427,7 @@ class ToolResolverTest {
     /** Harm prevented: GraalVM's own java stands on the path in place of the project's JDK. */
     @Test
     void theJdksLinesComeBeforeGraalvmsInTheOrderPoreloJoinsThem() {
-        asked.add(finding("java.version", "25", false));
+        asked.add(finding("maven.java.version", "25", false));
         asked.add(finding("package.openjdk-25-jdk-headless", "x", false));
         asked.add(finding("graalvm.version", "", false));
         asked.add(finding("package.maven", "maven", false));
@@ -437,12 +443,19 @@ class ToolResolverTest {
                         .map(Finding::value)
                         .toList();
 
-        assertThat(joined).as("each tool's lines").hasSize(3);
-        assertThat(joined.get(0)).as("the JDK links its commands first").contains("/opt/java");
-        assertThat(joined.get(1))
+        assertThat(joined).as("each tool's lines").hasSize(5);
+        assertThat(joined.subList(0, 2))
+                .as("both are unpacked before either is linked")
+                .allMatch(line -> line.contains("tar xzf"))
+                .noneMatch(line -> line.contains("/usr/local/bin"));
+        assertThat(joined.get(2))
+                .as("the JDK links its commands first")
+                .isEqualTo("RUN ln -sf /opt/java-25/bin/* /usr/local/bin/");
+        assertThat(joined.get(3))
                 .as("GraalVM then links only what the JDK has not")
-                .contains("/opt/graalvm");
-        assertThat(joined.get(2)).as("Maven's, in any place").contains("/opt/maven");
+                .contains("/opt/graalvm-25/bin/*")
+                .doesNotContain("ln -sf");
+        assertThat(joined.get(4)).as("Maven's, in any place").contains("/opt/maven");
     }
 
     private void shfmt(String version) {
@@ -522,7 +535,7 @@ class ToolResolverTest {
     /** Harm prevented: the task builds with another JDK than the one the checkout pins. */
     @Test
     void aPinnedGraalvmIsTheJdkAndNoVendorIsAsked() {
-        asked.add(finding("java.version", "25", false));
+        asked.add(finding("maven.java.version", "25", false));
         asked.add(finding("package.openjdk-25-jdk-headless", "x", false));
         asked.add(finding("graalvm.version", "", false));
         asked.add(pin("g", PINNED_GRAAL));
@@ -530,24 +543,24 @@ class ToolResolverTest {
 
         List<Finding> all = resolver.resolve(asked);
 
-        assertThat(only(all, "run.1-java").value())
+        assertThat(only(all, "run.1-graalvm-25.0.5.1").value())
                 .as("the pinned archive, checked against the pinned digest")
                 .contains(PINNED_GRAAL)
                 .contains("c".repeat(64));
-        assertThat(only(all, "env.JAVA_HOME").value()).isEqualTo("/opt/java");
+        assertThat(only(all, "env.JAVA_HOME").value()).isEqualTo("/opt/graalvm-25.0.5.1");
         assertThat(only(all, "env.GRAALVM_HOME").value())
                 .as("the pinned JDK is the GraalVM")
-                .isEqualTo("/opt/java");
+                .isEqualTo("/opt/graalvm-25.0.5.1");
         assertThat(all)
                 .as("no second GraalVM and no distribution JDK")
-                .noneMatch(f -> f.key().equals("run.2-graalvm"))
+                .noneMatch(f -> f.key().startsWith("run.2-graalvm"))
                 .noneMatch(f -> f.key().startsWith("package.openjdk-"));
     }
 
     /** Harm prevented: a checkout's pin installs a GraalVM whose Base64 decoder runs data. */
     @Test
     void aPinnedGraalvmOpenToJava4ShellGivesWayToTheVendorsNewest() {
-        asked.add(finding("java.version", "25", false));
+        asked.add(finding("maven.java.version", "25", false));
         asked.add(finding("package.openjdk-25-jdk-headless", "x", false));
         asked.add(finding("graalvm.version", "", false));
         asked.add(pin("g", PINNED_OPEN_GRAAL));
@@ -562,7 +575,7 @@ class ToolResolverTest {
         assertThat(only(all, "jdk.pin.g").note())
                 .as("the draft says why the pin is not taken")
                 .contains("Java4Shell");
-        assertThat(only(all, "run.2-graalvm").note())
+        assertThat(only(all, "run.2-graalvm-25").note())
                 .as("GraalVM's newest fixed release stands in")
                 .contains("25.0.5.1");
     }
@@ -570,7 +583,7 @@ class ToolResolverTest {
     /** Harm prevented: GraalVM's newest release, still open, is installed into a task. */
     @Test
     void anOpenNewestGraalvmLeavesItUnknown() {
-        asked.add(finding("java.version", "25", false));
+        asked.add(finding("maven.java.version", "25", false));
         asked.add(finding("package.openjdk-25-jdk-headless", "x", false));
         asked.add(finding("graalvm.version", "", false));
         temurin(25);
@@ -585,7 +598,7 @@ class ToolResolverTest {
 
         List<Finding> all = resolver.resolve(asked);
 
-        assertThat(all).as("not installed").noneMatch(f -> f.key().equals("run.2-graalvm"));
+        assertThat(all).as("not installed").noneMatch(f -> f.key().startsWith("run.2-graalvm"));
         assertThat(only(all, "graalvm.version"))
                 .as("unknown, and the draft says why")
                 .satisfies(
@@ -600,7 +613,7 @@ class ToolResolverTest {
     @CsvSource({"'25', package.openjdk-25-jdk-headless", "'', package.default-jdk-headless"})
     void anOpenNewestTemurinLeavesTheJdkUnknown(String java, String packageKey) {
         if (!java.isEmpty()) {
-            asked.add(finding("java.version", java, false));
+            asked.add(finding("maven.java.version", java, false));
         }
         asked.add(finding(packageKey, packageKey.substring("package.".length()), false));
         answers.put(
@@ -614,7 +627,7 @@ class ToolResolverTest {
 
         List<Finding> all = resolver.resolve(asked);
 
-        assertThat(all).as("no JDK installed").noneMatch(f -> f.key().equals("run.1-java"));
+        assertThat(all).as("no JDK installed").noneMatch(f -> f.key().startsWith("run."));
         assertThat(only(all, packageKey))
                 .as("no package in its stead, and the draft says why")
                 .satisfies(
@@ -627,12 +640,12 @@ class ToolResolverTest {
 
     @Test
     void aPinAboveTheAskedReleaseIsTaken() {
-        asked.add(finding("java.version", "17", false));
+        asked.add(finding("maven.java.version", "17", false));
         asked.add(finding("package.openjdk-17-jdk-headless", "x", false));
         asked.add(pin("t", PINNED_TEMURIN_21));
         temurin(17);
 
-        assertThat(only(resolver.resolve(asked), "run.1-java").value())
+        assertThat(only(resolver.resolve(asked), "run.1-java-21.0.4-7").value())
                 .as("a JDK builds lower releases")
                 .contains(PINNED_TEMURIN_21);
     }
@@ -640,24 +653,24 @@ class ToolResolverTest {
     /** Harm prevented: a JDK that cannot build the release asked is installed. */
     @Test
     void aPinBelowTheAskedReleaseIsNotTaken() {
-        asked.add(finding("java.version", "25", false));
+        asked.add(finding("maven.java.version", "25", false));
         asked.add(finding("package.openjdk-25-jdk-headless", "x", false));
         asked.add(pin("t", PINNED_TEMURIN_21));
         temurin(25);
 
         List<Finding> all = resolver.resolve(asked);
 
-        assertThat(only(all, "run.1-java").value()).contains("https://github.com/j25.tgz");
+        assertThat(only(all, "run.1-java-25").value()).contains("https://github.com/j25.tgz");
         assertThat(only(all, "jdk.pin.t").note()).as("said why").contains("Java 25");
     }
 
     @Test
     void aPinIsTakenWhenNoPlainReleaseIsAsked() {
-        asked.add(finding("java.version", "", true));
+        asked.add(finding("maven.java.version", "", true));
         asked.add(finding("package.default-jdk-headless", "", true));
         asked.add(pin("t", PINNED_TEMURIN_21));
 
-        assertThat(only(resolver.resolve(asked), "run.1-java").value())
+        assertThat(only(resolver.resolve(asked), "run.1-java-21.0.4-7").value())
                 .as("the pin names the JDK outright")
                 .contains(PINNED_TEMURIN_21);
     }
@@ -665,7 +678,7 @@ class ToolResolverTest {
     /** Harm prevented: one of two pins is picked as if it were the build's. */
     @Test
     void twoPinsLeaveTheJdkUnknown() {
-        asked.add(finding("java.version", "21", false));
+        asked.add(finding("maven.java.version", "21", false));
         asked.add(finding("package.openjdk-21-jdk-headless", "x", false));
         asked.add(pin("a", PINNED_TEMURIN_21));
         asked.add(pin("b", PINNED_TEMURIN_25));
@@ -675,14 +688,14 @@ class ToolResolverTest {
 
         assertThat(all)
                 .as("neither pin nor the vendor's newest is installed in its stead")
-                .noneMatch(f -> f.key().equals("run.1-java"));
+                .noneMatch(f -> f.key().startsWith("run."));
         assertThat(only(all, "jdk.pin.a").unknown()).isTrue();
         assertThat(only(all, "jdk.pin.b").unknown()).isTrue();
     }
 
     @Test
     void aTemurinPinBesideANativeBuildKeepsGraalvm() {
-        asked.add(finding("java.version", "25", false));
+        asked.add(finding("maven.java.version", "25", false));
         asked.add(finding("package.openjdk-25-jdk-headless", "x", false));
         asked.add(finding("graalvm.version", "", false));
         asked.add(pin("t", PINNED_TEMURIN_25));
@@ -690,7 +703,7 @@ class ToolResolverTest {
 
         List<Finding> all = resolver.resolve(asked);
 
-        assertThat(only(all, "run.1-java").value()).contains(PINNED_TEMURIN_25);
-        assertThat(all).anyMatch(f -> f.key().equals("run.2-graalvm"));
+        assertThat(only(all, "run.1-java-25.0.5.1-2").value()).contains(PINNED_TEMURIN_25);
+        assertThat(all).anyMatch(f -> f.key().startsWith("run.2-graalvm"));
     }
 }

@@ -1,6 +1,10 @@
 package org.fuin.porelo.ecosystem.maven;
 
-import java.io.StringReader;
+import static org.fuin.porelo.ecosystem.shared.YamlText.entries;
+import static org.fuin.porelo.ecosystem.shared.YamlText.get;
+import static org.fuin.porelo.ecosystem.shared.YamlText.scalar;
+
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -14,19 +18,14 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.Answers;
+import org.fuin.porelo.ecosystem.shared.BoundedFile;
 import org.fuin.porelo.ecosystem.shared.Origin;
 import org.fuin.porelo.ecosystem.shared.Place;
 import org.fuin.porelo.ecosystem.shared.Unplaced;
+import org.fuin.porelo.ecosystem.shared.YamlText;
 import org.jspecify.annotations.Nullable;
-import org.yaml.snakeyaml.DumperOptions.ScalarStyle;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
-import org.yaml.snakeyaml.error.Mark;
-import org.yaml.snakeyaml.error.YAMLException;
 import org.yaml.snakeyaml.nodes.MappingNode;
 import org.yaml.snakeyaml.nodes.Node;
-import org.yaml.snakeyaml.nodes.NodeTuple;
 import org.yaml.snakeyaml.nodes.ScalarNode;
 import org.yaml.snakeyaml.nodes.SequenceNode;
 
@@ -53,7 +52,7 @@ final class WorkflowSteps {
     }
 
     void workflow(String file, Path workflow) {
-        Optional<String> text = OwnSettings.text(workflow);
+        Optional<String> text = BoundedFile.text(workflow, BoundedFile.BY_HAND);
         if (text.isEmpty()) {
             notes.add(
                     OwnSettings.note(
@@ -62,23 +61,23 @@ final class WorkflowSteps {
                             file));
             return;
         }
-        Node root;
+        YamlText source;
         try {
-            root = new Yaml(new SafeConstructor(options())).compose(new StringReader(text.get()));
-        } catch (YAMLException e) {
+            source = YamlText.parse(text.get());
+        } catch (IOException e) {
             notes.add(
                     OwnSettings.note(
                             "this workflow is no YAML GitHub reads" + OwnSettings.NOT_FOLLOWED,
                             file));
             return;
         }
-        WorkflowText source = new WorkflowText(text.get());
+        @Nullable Node root = source.root();
         // As GitHub reads it: a job's default replaces the workflow's, a step's own replaces
         // both, and each is relative to where the job's steps start.
         @Nullable Node workflowDefault = defaultDirectory(root);
         @Nullable Node workflowShell = defaultShell(root);
         Set<Node> read = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Node job : values(get(root, "jobs"))) {
+        for (Node job : entries(get(root, "jobs")).values()) {
             @Nullable Node jobDefault = defaultDirectory(job);
             @Nullable Node jobShell = defaultShell(job);
             if (!(get(job, "steps") instanceof SequenceNode steps)) {
@@ -92,10 +91,9 @@ final class WorkflowSteps {
                 if (ownCheckout(step)) {
                     // A later checkout at a ref of its own holds another commit's files.
                     checkoutAt =
-                            checkedOut && get(get(step, "with"), "ref") != null
+                            checkedOut && get(step, "with", "ref") != null
                                     ? null
-                                    : ShellCommand.directory(
-                                            scalar(get(get(step, "with"), "path")), "");
+                                    : ShellCommand.directory(scalar(get(step, "with", "path")), "");
                     checkedOut = true;
                 }
                 // A script an alias names again is the same script, read once.
@@ -123,7 +121,7 @@ final class WorkflowSteps {
     // The lines of a step's script, each file placed at the line of the word that names it.
     private void step(
             String file,
-            WorkflowText source,
+            YamlText source,
             ScalarNode run,
             ShellCommand shell,
             @Nullable String checkoutAt) {
@@ -205,21 +203,14 @@ final class WorkflowSteps {
         return taken;
     }
 
-    private static LoaderOptions options() {
-        LoaderOptions options = new LoaderOptions();
-        options.setMaxAliasesForCollections(50);
-        options.setAllowRecursiveKeys(false);
-        return options;
-    }
-
     // The working directory under defaults.run.
     private static @Nullable Node defaultDirectory(@Nullable Node node) {
-        return get(get(get(node, "defaults"), "run"), "working-directory");
+        return get(node, "defaults", "run", "working-directory");
     }
 
     // The shell under defaults.run.
     private static @Nullable Node defaultShell(@Nullable Node node) {
-        return get(get(get(node, "defaults"), "run"), "shell");
+        return get(node, "defaults", "run", "shell");
     }
 
     private static @Nullable Node first(@Nullable Node... nodes) {
@@ -266,7 +257,7 @@ final class WorkflowSteps {
         if (uses == null || !uses.toLowerCase(Locale.ROOT).startsWith("actions/checkout@")) {
             return false;
         }
-        @Nullable Node repository = get(get(step, "with"), "repository");
+        @Nullable Node repository = get(step, "with", "repository");
         return repository == null
                 || OWN_REPOSITORY
                         .matcher(Objects.requireNonNullElse(scalar(repository), ""))
@@ -296,95 +287,5 @@ final class WorkflowSteps {
             }
         }
         return line[1] + Math.max(0, at - line[0]);
-    }
-
-    // A workflow's text, to place a character of a value at the line it stands on.
-    private static final class WorkflowText {
-        private final String text;
-        private final int[] lineStarts;
-
-        WorkflowText(String text) {
-            this.text = text;
-            List<Integer> starts = new ArrayList<>(List.of(0));
-            for (int i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) {
-                starts.add(i + 1);
-            }
-            lineStarts = starts.stream().mapToInt(Integer::intValue).toArray();
-        }
-
-        // The line, from 1, of each character of the value and of its end. The value's
-        // characters stand in the text in order; what lies between them is indentation, a line
-        // break folded away, a quote or the rest of an escape.
-        int[] lines(ScalarNode node) {
-            String value = node.getValue();
-            int[] lines = new int[value.length() + 1];
-            int line = node.getStartMark().getLine();
-            int at = offset(node.getStartMark());
-            int end = Math.max(at, offset(node.getEndMark()));
-            ScalarStyle style = node.getScalarStyle();
-            if (style == ScalarStyle.LITERAL || style == ScalarStyle.FOLDED) {
-                int header = text.indexOf('\n', at);
-                at = header < 0 ? end : header + 1;
-                line++;
-            } else if (style == ScalarStyle.SINGLE_QUOTED || style == ScalarStyle.DOUBLE_QUOTED) {
-                at++;
-            }
-            for (int v = 0; v < value.length(); v++) {
-                char c = value.charAt(v);
-                lines[v] = line + 1;
-                while (at < end) {
-                    char s = text.charAt(at);
-                    lines[v] = line + 1;
-                    if (style == ScalarStyle.DOUBLE_QUOTED && s == '\\' && at + 1 < end) {
-                        char escaped = text.charAt(at + 1);
-                        at += escaped == 'x' ? 4 : escaped == 'u' ? 6 : escaped == 'U' ? 10 : 2;
-                        if (escaped != '\n') {
-                            break;
-                        }
-                        // An escaped line break stands for nothing in the value.
-                        line++;
-                        continue;
-                    }
-                    line += s == '\n' ? 1 : 0;
-                    at++;
-                    if (s == c || (Character.isWhitespace(c) && Character.isWhitespace(s))) {
-                        break;
-                    }
-                }
-            }
-            lines[value.length()] = line + 1;
-            return lines;
-        }
-
-        private int offset(Mark mark) {
-            int line = Math.min(mark.getLine(), lineStarts.length - 1);
-            int start = lineStarts[line];
-            int next = line + 1 < lineStarts.length ? lineStarts[line + 1] : text.length();
-            int columns = Math.min(mark.getColumn(), text.codePointCount(start, next));
-            return Math.min(text.offsetByCodePoints(start, columns), text.length());
-        }
-    }
-
-    private static @Nullable Node get(@Nullable Node node, String key) {
-        if (node instanceof MappingNode mapping) {
-            for (NodeTuple tuple : mapping.getValue()) {
-                if (tuple.getKeyNode() instanceof ScalarNode name && name.getValue().equals(key)) {
-                    return tuple.getValueNode();
-                }
-            }
-        }
-        return null;
-    }
-
-    private static List<Node> values(@Nullable Node node) {
-        List<Node> values = new ArrayList<>();
-        if (node instanceof MappingNode mapping) {
-            mapping.getValue().forEach(tuple -> values.add(tuple.getValueNode()));
-        }
-        return values;
-    }
-
-    private static @Nullable String scalar(@Nullable Node node) {
-        return node instanceof ScalarNode value ? value.getValue() : null;
     }
 }

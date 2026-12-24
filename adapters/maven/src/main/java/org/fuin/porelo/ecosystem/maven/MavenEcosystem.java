@@ -6,17 +6,13 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.BiFunction;
-import java.util.function.Function;
 import java.util.stream.Stream;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Ecosystem;
 import org.fuin.porelo.ecosystem.api.EcosystemContracts;
 import org.fuin.porelo.ecosystem.api.EcosystemMain;
-import org.fuin.porelo.ecosystem.api.EcosystemProtocol;
 import org.fuin.porelo.ecosystem.api.EcosystemRefused;
 import org.fuin.porelo.ecosystem.api.Extension;
 import org.fuin.porelo.ecosystem.api.File;
@@ -30,17 +26,14 @@ import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.Origin;
 import org.fuin.porelo.ecosystem.shared.Place;
 import org.fuin.porelo.ecosystem.shared.RepositoryRedirects;
-import org.fuin.porelo.ecosystem.shared.ToolUnavailable;
 import org.fuin.porelo.ecosystem.shared.UnknownValue;
 import org.fuin.porelo.ecosystem.shared.Unplaced;
-import org.fuin.porelo.ecosystem.shared.VendorFetch;
-import org.fuin.porelo.ecosystem.shared.VendorHttp;
+import org.fuin.porelo.ecosystem.shared.Vendors;
 import org.fuin.porelo.forge.http.HttpObserver;
 import org.fuin.porelo.telemetry.Telemetry;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterTelemetry;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The Maven adapter behind Porelo's contract. Each host and credential has a key of its own, since
@@ -66,9 +59,7 @@ public final class MavenEcosystem implements Ecosystem {
                             "offered-credentials",
                             "offered-secret"));
 
-    private final Function<String, @Nullable String> environment;
-    private final BiFunction<Map<String, String>, LimitFactors, VendorFetch> vendors;
-    private final LimitFactors limits;
+    private final Vendors vendors;
 
     /**
      * The adapter as it is installed: its environment holds what Porelo passed for the call, and
@@ -80,19 +71,11 @@ public final class MavenEcosystem implements Ecosystem {
 
     /** The same adapter, whose observer is told of each request to a vendor. */
     MavenEcosystem(HttpObserver observer) {
-        this(
-                System::getenv,
-                (proxies, limits) -> new VendorHttp(PACKAGE, proxies, limits, observer),
-                LimitFactors.DEFAULT);
+        this(new Vendors(PACKAGE, observer));
     }
 
-    MavenEcosystem(
-            Function<String, @Nullable String> environment,
-            BiFunction<Map<String, String>, LimitFactors, VendorFetch> vendors,
-            LimitFactors limits) {
-        this.environment = environment;
+    MavenEcosystem(Vendors vendors) {
         this.vendors = vendors;
-        this.limits = limits;
     }
 
     /**
@@ -136,7 +119,7 @@ public final class MavenEcosystem implements Ecosystem {
     /** Returns the adapter whose vendors' limits follow these factors' {@code services}. */
     @Override
     public Ecosystem withLimits(LimitFactors limits) {
-        return new MavenEcosystem(environment, vendors, limits);
+        return new MavenEcosystem(vendors.withLimits(limits));
     }
 
     /**
@@ -193,30 +176,7 @@ public final class MavenEcosystem implements Ecosystem {
 
     @Override
     public List<Finding> resolve(Path directory, Path home, List<Finding> findings) {
-        Map<String, String> proxies = new LinkedHashMap<>();
-        for (String name : EcosystemProtocol.PROXY_VARIABLES) {
-            String value = environment.apply(name);
-            if (value != null) {
-                proxies.put(name, value);
-            }
-        }
-        VendorFetch fetch;
-        try {
-            fetch = vendors.apply(proxies, limits);
-        } catch (ToolUnavailable e) {
-            // Each tool then says this as why it was not found.
-            fetch =
-                    (route, uri) -> {
-                        throw e;
-                    };
-        }
-        try {
-            return new ToolResolver(fetch).resolve(findings);
-        } finally {
-            if (fetch instanceof VendorHttp http) {
-                http.close();
-            }
-        }
+        return vendors.ask(fetch -> new ToolResolver(fetch).resolve(findings));
     }
 
     @Override

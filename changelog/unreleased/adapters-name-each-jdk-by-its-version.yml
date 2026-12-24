@@ -1,0 +1,2 @@
+title: The Maven adapter unpacks each JDK into a folder named by its version, such as `/opt/java-25`, and links it by a line of its own, so another adapter that reads the same project can ask for the same JDK or a second one beside it.
+type: changed

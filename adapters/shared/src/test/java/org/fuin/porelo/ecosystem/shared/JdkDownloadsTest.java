@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -61,7 +62,7 @@ class JdkDownloadsTest {
 
             assertThat(tools.temurin(21))
                     .as("exactly what the vendor names")
-                    .isEqualTo(new ToolDownload("21.0.13+9-LTS", link, SHA256));
+                    .isEqualTo(new ToolDownload("21.0.13+9-LTS", link, SHA256, JdkDownloads.HOSTS));
         }
 
         /** Harm prevented: the fixed JDK is refused, or an open one taken, by a folded version. */
@@ -182,9 +183,7 @@ class JdkDownloadsTest {
 
         @Test
         void aToolBesideAnotherLeavesABrokenLinkStanding() {
-            String line =
-                    ToolLines.installBeside(
-                            "graalvm", new ToolDownload("25", "https://github.com/a.tgz", SHA256));
+            String line = ToolLines.linkBeside("graalvm-25");
 
             assertThat(line)
                     .as("ln stops the build on a name a broken link holds")
@@ -196,7 +195,9 @@ class JdkDownloadsTest {
         void theLinesFetchCheckUnpackAndLink() {
             String line =
                     ToolLines.install(
-                            "java", new ToolDownload("21", "https://github.com/a.tgz", SHA256));
+                            "java",
+                            new ToolDownload(
+                                    "21", "https://github.com/a.tgz", SHA256, JdkDownloads.HOSTS));
 
             assertThat(line)
                     .as("one RUN, checked before it is unpacked, stopping on any failure")
@@ -211,16 +212,19 @@ class JdkDownloadsTest {
         void aLongerDigestIsCheckedByItsOwnCommand() {
             String line =
                     ToolLines.install(
-                            "maven", new ToolDownload("3.9.16", DIST + "a.tar.gz", SHA512));
+                            "maven",
+                            new ToolDownload(
+                                    "3.9.16",
+                                    DIST + "a.tar.gz",
+                                    SHA512,
+                                    Set.of("repo.maven.apache.org")));
 
             assertThat(line).as("Maven names a sha512").contains("| sha512sum -c -;");
         }
 
         @Test
         void aToolBesideAnotherLinksOnlyWhatItAdds() {
-            String line =
-                    ToolLines.installBeside(
-                            "graalvm", new ToolDownload("25", "https://github.com/a.tgz", SHA256));
+            String line = ToolLines.linkBeside("graalvm-25");
 
             assertThat(line)
                     .as("its java must not hide the project's")
@@ -496,7 +500,6 @@ class JdkDownloadsTest {
                 delimiter = '|',
                 value = {
                     "[{\"binary\": !!java.io.File \"/etc\"}]   | a tag naming a Java class",
-                    "[{\"binary\": {\"package\": \"a\\/b\"}}]   | an escape YAML 1.1 lacks",
                     "[1] x                                     | trailing text",
                     "[99999999999999999999:00]                 | a base-60 number too large",
                     "[!!int \"x\"]                              | a number tag on no number",
@@ -522,7 +525,8 @@ class JdkDownloadsTest {
                 "https://repo.example.org.other.example/apache-maven-3.9.16-bin.tar.gz"
             })
     void onlyTheMirrorsOwnHostByHttpsIsTaken(String url) {
-        assertThatThrownBy(() -> new ToolDownload("3.9.16", url, SHA512, "repo.example.org"))
+        assertThatThrownBy(
+                        () -> new ToolDownload("3.9.16", url, SHA512, Set.of("repo.example.org")))
                 .as("only the mirror's exact host, by https, may stand in for a vendor's")
                 .isInstanceOf(ToolUnavailable.class);
     }

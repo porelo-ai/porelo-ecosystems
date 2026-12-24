@@ -6,6 +6,7 @@ import java.net.URI;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
 import org.apache.maven.artifact.versioning.InvalidVersionSpecificationException;
@@ -74,8 +75,9 @@ final class MavenDownloads {
         String archive = dist + version + "/apache-maven-" + version + "-bin.tar.gz";
         String digest =
                 fetch.answer(FILE, URI.create(archive + ".sha512")).strip().split("\\s+")[0];
-        String mirror = repository.equals(CENTRAL) ? "" : URI.create(repository).getHost();
-        return new ToolDownload(version, archive, digest, mirror == null ? "" : mirror);
+        // The person's mirror is taken only by its exact host, which the settings named.
+        return new ToolDownload(
+                version, archive, digest, Set.of(URI.create(repository).getAuthority()));
     }
 
     private List<String> versions(String dist) {

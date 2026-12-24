@@ -3,17 +3,15 @@ package org.fuin.porelo.ecosystem.shared;
 import static org.fuin.porelo.ecosystem.shared.VendorJson.address;
 import static org.fuin.porelo.ecosystem.shared.VendorJson.asset;
 import static org.fuin.porelo.ecosystem.shared.VendorJson.githubDigest;
-import static org.fuin.porelo.ecosystem.shared.VendorJson.map;
 import static org.fuin.porelo.ecosystem.shared.VendorJson.text;
 
 import java.net.URI;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.forge.http.Route;
-import org.jspecify.annotations.Nullable;
 
 /** Finds the newest stable JDK of a major, from each JDK's own vendor. */
 public final class JdkDownloads {
@@ -25,6 +23,9 @@ public final class JdkDownloads {
 
     // 1000 assets a release, as GitHub allows, under 2 KiB each: five stay under the 16 MiB bound.
     static final int RELEASES_PER_PAGE = 5;
+
+    /** Where both vendors keep their archives. */
+    static final Set<String> HOSTS = Set.of("github.com");
 
     private static final Route LATEST =
             new Route("adoptium", "GET", "/v3/assets/latest/{feature_version}/{jvm_impl}");
@@ -67,16 +68,20 @@ public final class JdkDownloads {
                                 + major
                                 + "/hotspot?architecture=x64&image_type=jdk&os=linux"
                                 + "&vendor=eclipse");
-        if (!(parse(LATEST, uri) instanceof List<?> rows) || rows.isEmpty()) {
+        List<JsonNode> rows = VendorJson.parse(fetch, LATEST, uri).items();
+        if (rows.isEmpty()) {
             throw new ToolUnavailable("Temurin names no JDK " + major);
         }
-        Map<?, ?> row = map(rows.get(0));
-        Map<?, ?> archive = map(map(row.get("binary")).get("package"));
+        JsonNode row = rows.get(0);
         // Its semver folds a fourth version part into the build number, which openjdk_version
         // keeps.
-        String version = text(map(row.get("version")).get("openjdk_version"));
+        String version = text(row, "version", "openjdk_version");
         Java4Shell.refuseOpen("Temurin", major, null, version);
-        return new ToolDownload(version, text(archive.get("link")), text(archive.get("checksum")));
+        return new ToolDownload(
+                version,
+                text(row, "binary", "package", "link"),
+                text(row, "binary", "package", "checksum"),
+                HOSTS);
     }
 
     /**
@@ -89,7 +94,7 @@ public final class JdkDownloads {
      */
     public ToolDownload graalvm(int major) {
         for (int page = 1; ; page++) {
-            List<?> releases = graalvmReleases(page);
+            List<JsonNode> releases = graalvmReleases(page);
             Optional<ToolDownload> found = findGraalvm(major, releases);
             if (found.isPresent()) {
                 return found.get();
@@ -100,7 +105,7 @@ public final class JdkDownloads {
         }
     }
 
-    private List<?> graalvmReleases(int page) {
+    private List<JsonNode> graalvmReleases(int page) {
         URI uri =
                 URI.create(
                         "https://api.github.com/repos/graalvm/graalvm-ce-builds/releases"
@@ -108,23 +113,21 @@ public final class JdkDownloads {
                                 + RELEASES_PER_PAGE
                                 + "&page="
                                 + page);
-        if (!(parse(RELEASES, uri) instanceof List<?> releases)) {
+        JsonNode releases = VendorJson.parse(fetch, RELEASES, uri);
+        if (!releases.isArray()) {
             throw new ToolUnavailable("GitHub answered no list of GraalVM's releases");
         }
-        return releases;
+        return releases.items();
     }
 
-    private Optional<ToolDownload> findGraalvm(int major, List<?> releases) {
-        for (Object each : releases) {
-            Map<?, ?> release = map(each);
-            if (Boolean.TRUE.equals(release.get("prerelease"))
-                    || Boolean.TRUE.equals(release.get("draft"))
-                    || !(release.get("assets") instanceof List<?> assets)) {
+    private Optional<ToolDownload> findGraalvm(int major, List<JsonNode> releases) {
+        for (JsonNode release : releases) {
+            if (release.at("prerelease").filter(JsonNode::isTrue).isPresent()
+                    || release.at("draft").filter(JsonNode::isTrue).isPresent()) {
                 continue;
             }
-            for (Object one : assets) {
-                Map<?, ?> asset = map(one);
-                Matcher name = GRAALVM_ASSET.matcher(text(asset.get("name")));
+            for (JsonNode asset : release.at("assets").map(JsonNode::items).orElse(List.of())) {
+                Matcher name = GRAALVM_ASSET.matcher(text(asset, "name"));
                 if (name.matches() && graalvmMajor(name) == major) {
                     // The releases come newest first, so an older one is no way out.
                     Java4Shell.refuseOpen(
@@ -132,8 +135,9 @@ public final class JdkDownloads {
                     return Optional.of(
                             new ToolDownload(
                                     name.group("version"),
-                                    text(asset.get("browser_download_url")),
-                                    graalvmDigest(asset, assets)));
+                                    text(asset, "browser_download_url"),
+                                    graalvmDigest(asset, release),
+                                    HOSTS));
                 }
             }
         }
@@ -141,14 +145,14 @@ public final class JdkDownloads {
     }
 
     // A release before GitHub named digests holds it in a file of its own beside the archive.
-    private String graalvmDigest(Map<?, ?> archive, List<?> assets) {
+    private String graalvmDigest(JsonNode archive, JsonNode release) {
         Optional<String> named = githubDigest(archive);
         if (named.isPresent()) {
             return named.get();
         }
-        Optional<Map<?, ?>> beside = asset(assets, text(archive.get("name")) + ".sha256");
+        Optional<JsonNode> beside = asset(release, text(archive, "name") + ".sha256");
         if (beside.isPresent()) {
-            String url = text(beside.get().get("browser_download_url"));
+            String url = text(beside.get(), "browser_download_url");
             if (url.startsWith("https://github.com/")) {
                 return fetch.answer(VendorJson.GITHUB_DOWNLOAD, address(url))
                         .strip()
@@ -156,9 +160,5 @@ public final class JdkDownloads {
             }
         }
         throw new ToolUnavailable("GraalVM's release names no digest");
-    }
-
-    private @Nullable Object parse(Route route, URI uri) {
-        return VendorJson.parse(fetch, route, uri);
     }
 }
