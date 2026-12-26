@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.Answers;
+import org.fuin.porelo.ecosystem.shared.ToolArchives;
 import org.fuin.porelo.ecosystem.shared.ToolDownload;
 import org.fuin.porelo.ecosystem.shared.ToolLines;
 import org.fuin.porelo.ecosystem.shared.ToolUnavailable;
@@ -36,7 +37,7 @@ final class ToolResolver {
         if (asked.isEmpty()) {
             return List.copyOf(all);
         }
-        Optional<ToolDownload> node = node(all, asked.get());
+        Optional<ToolArchives> node = node(all, asked.get());
         // Without a Node nothing could install or run a package manager.
         node.ifPresent(
                 its ->
@@ -46,15 +47,23 @@ final class ToolResolver {
         return List.copyOf(all);
     }
 
-    private Optional<ToolDownload> node(List<Finding> all, Finding asked) {
-        ToolDownload found;
+    private Optional<ToolArchives> node(List<Finding> all, Finding asked) {
+        ToolArchives found;
         try {
             found = nodes.node(asked.value());
         } catch (ToolUnavailable e) {
             notFound(all, asked, "Node " + asked.value(), e);
             return Optional.empty();
         }
-        String note = taken("Node", asked.value(), found.version());
+        String note = found.said(taken("Node", asked.value(), found.version()));
+        if (found.uneven()) {
+            // The prompt shows a tool's note but no image line's.
+            all.replaceAll(
+                    f ->
+                            f.equals(asked)
+                                    ? Answers.line(f, f.key(), f.value(), f.note() + "; " + note)
+                                    : f);
+        }
         ToolLines.unpackedBy(found)
                 .ifPresent(
                         name ->

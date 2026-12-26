@@ -47,7 +47,13 @@ class WhatTheImageInstallsTest {
                             + "a".repeat(64)
                             + "  node-"
                             + version
-                            + "-linux-x64.tar.xz\n";
+                            + "-linux-x64.tar.xz\n"
+                            + (version.equals("v12.22.12")
+                                    ? ""
+                                    : "c".repeat(64)
+                                            + "  node-"
+                                            + version
+                                            + "-linux-arm64.tar.xz\n");
                 }
                 String answer = answers.get(path);
                 if (answer == null) {
@@ -109,10 +115,39 @@ class WhatTheImageInstallsTest {
                 .contains(
                         "'https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.xz'",
                         "a".repeat(64),
-                        "sha256sum -c");
+                        "check=sha256sum");
         assertThat(found(all, "run.1-node").note()).contains("26.15.1", ">=18");
         assertThat(found(all, "package.xz-utils").value()).isEqualTo("xz-utils");
         assertThat(found(all, "env.npm_config_nodedir").value()).isEqualTo("/opt/node");
+    }
+
+    /** Harm prevented: one committed file serves half of a team, or checks the wrong digest. */
+    @Test
+    void nodesLineHoldsBothProcessorsArchivesOfOneVersion() {
+        List<Finding> all = resolve(finding(NodeNeed.KEY, "24"));
+
+        String file = "url='https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-";
+        assertThat(found(all, "run.1-node").value())
+                .as("each with its own digest, from the sums read once")
+                .contains(
+                        "x86_64) " + file + "x64.tar.xz'; sum='" + "a".repeat(64) + "'",
+                        "aarch64) " + file + "arm64.tar.xz'; sum='" + "c".repeat(64) + "'");
+        assertThat(asked).as("no further request").hasSize(2);
+    }
+
+    /** Harm prevented: a person on arm64 confirms a file whose image never builds there. */
+    @Test
+    void anOldNodeWithoutAnArm64ArchiveStillServesX64AndSaysSo() {
+        List<Finding> all = resolve(finding(NodeNeed.KEY, "12"));
+
+        assertThat(found(all, "run.1-node").value())
+                .as("x86-64 as before, arm64 ends with the reason")
+                .contains(
+                        "node-v12.22.12-linux-x64.tar.xz'",
+                        "aarch64) echo 'Node 12.22.12 has no Linux archive for arm64' >&2; exit 1");
+        assertThat(found(all, NodeNeed.KEY).note())
+                .as("said at the tool")
+                .contains("on arm64 the image build ends: Node 12.22.12 has no Linux archive");
     }
 
     @Test

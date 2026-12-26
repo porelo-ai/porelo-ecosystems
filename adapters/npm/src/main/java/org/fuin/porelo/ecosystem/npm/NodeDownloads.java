@@ -5,10 +5,12 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.fuin.porelo.ecosystem.shared.JsonNode;
+import org.fuin.porelo.ecosystem.shared.ToolArchives;
 import org.fuin.porelo.ecosystem.shared.ToolDownload;
 import org.fuin.porelo.ecosystem.shared.ToolUnavailable;
 import org.fuin.porelo.ecosystem.shared.VendorFetch;
@@ -36,11 +38,11 @@ final class NodeDownloads {
 
     /**
      * The newest Node a checkout's wish takes: of a line with long-term support where the wish
-     * leaves the line open.
+     * leaves the line open. It has an archive for x86-64, and that version's for arm64 with it.
      *
      * @throws ToolUnavailable when there is none, or its vendor gives no usable answer
      */
-    ToolDownload node(String asked) {
+    ToolArchives node(String asked) {
         List<Release> fitting = releases().stream().filter(wish(asked)).toList();
         Comparator<Release> byVersion =
                 Comparator.comparingLong(r -> VersionRange.number(r.version()));
@@ -51,17 +53,34 @@ final class NodeDownloads {
                         .or(() -> fitting.stream().max(byVersion))
                         .map(Release::version)
                         .orElseThrow(() -> new ToolUnavailable("no release meets it"));
-        String file = "node-" + version + "-linux-x64.tar.xz";
-        String digest =
-                fetch.answer(SUMS, URI.create(DIST + version + "/SHASUMS256.txt"))
-                        .lines()
-                        .map(line -> line.split("\\s+"))
-                        .filter(line -> line.length == 2 && line[1].equals(file))
-                        .map(line -> line[0])
-                        .findFirst()
-                        .orElseThrow(() -> new ToolUnavailable(HOST + " names no such archive"));
-        return new ToolDownload(
-                version.substring(1), DIST + version + "/" + file, digest, Set.of(HOST));
+        String sums = fetch.answer(SUMS, URI.create(DIST + version + "/SHASUMS256.txt"));
+        return new ToolArchives(
+                archive(version, "x64", sums)
+                        .orElseThrow(() -> new ToolUnavailable(HOST + " names no such archive")),
+                archive(version, "arm64", sums)
+                        .orElseGet(
+                                () ->
+                                        new ToolArchives.Missing(
+                                                "Node "
+                                                        + version.substring(1)
+                                                        + " has no Linux archive for arm64")));
+    }
+
+    private static Optional<ToolArchives.Archive> archive(
+            String version, String processor, String sums) {
+        String file = "node-" + version + "-linux-" + processor + ".tar.xz";
+        return sums.lines()
+                .map(line -> line.split("\\s+"))
+                .filter(line -> line.length == 2 && line[1].equals(file))
+                .findFirst()
+                .map(
+                        line ->
+                                new ToolArchives.Found(
+                                        new ToolDownload(
+                                                version.substring(1),
+                                                DIST + version + "/" + file,
+                                                line[0],
+                                                Set.of(HOST))));
     }
 
     private static Predicate<Release> wish(String asked) {
