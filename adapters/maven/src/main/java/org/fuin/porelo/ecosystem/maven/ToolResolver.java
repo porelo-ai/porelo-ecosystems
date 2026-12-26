@@ -9,12 +9,15 @@ import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.JdkDownloads;
 import org.fuin.porelo.ecosystem.shared.JdkLines;
 import org.fuin.porelo.ecosystem.shared.JdkPin;
+import org.fuin.porelo.ecosystem.shared.Processor;
 import org.fuin.porelo.ecosystem.shared.ShfmtDownloads;
+import org.fuin.porelo.ecosystem.shared.ToolArchives;
 import org.fuin.porelo.ecosystem.shared.ToolDownload;
 import org.fuin.porelo.ecosystem.shared.ToolLines;
 import org.fuin.porelo.ecosystem.shared.ToolUnavailable;
@@ -95,13 +98,14 @@ final class ToolResolver {
 
     private void resolveShfmt(List<Finding> all, Finding asked) {
         try {
-            ToolDownload shfmt = shfmts.shfmt(asked.value());
+            ToolArchives shfmt = shfmts.shfmt(asked.value());
             all.add(
                     Answers.line(
                             asked,
                             "run.4-shfmt",
                             ToolLines.installProgram("shfmt", shfmt),
-                            "shfmt " + shfmt.version() + ", the version Spotless is pinned to"));
+                            shfmt.said("shfmt %s, the version Spotless is pinned to")));
+            uneven(all, "shfmt.version", shfmt, "shfmt %s");
         } catch (ToolUnavailable e) {
             // A distribution's shfmt is another version, which Spotless refuses.
             replace(
@@ -150,7 +154,12 @@ final class ToolResolver {
         if (fitting.isEmpty()) {
             return Pinned.NONE;
         }
-        if (fitting.size() > 1) {
+        List<JdkPin> read = List.copyOf(fitting.values());
+        boolean one =
+                read.size() == 1
+                        || read.size() == 2
+                                && read.getFirst().isForTheOtherProcessor(read.getLast());
+        if (!one) {
             fitting.keySet()
                     .forEach(
                             pin ->
@@ -164,19 +173,43 @@ final class ToolResolver {
                                                     + " takes is not read"));
             return Pinned.UNSETTLED;
         }
-        Map.Entry<Finding, JdkPin> only = fitting.entrySet().iterator().next();
-        Finding at = only.getKey();
-        JdkPin pin = only.getValue();
-        String where = at.note();
+        JdkPin pin = read.getFirst();
+        ToolArchives jdk =
+                new ToolArchives(pinned(read, Processor.X86_64), pinned(read, Processor.ARM64));
+        fitting.keySet().forEach(asked -> uneven(all, asked.key(), jdk, "taken"));
+        Finding at = fitting.keySet().iterator().next();
+        String where =
+                jdk.said(
+                        fitting.keySet().stream()
+                                .map(Finding::note)
+                                .collect(Collectors.joining("; ")));
         all.removeIf(JDK_PACKAGES);
         String folder = JdkLines.pinned(pin.vendor(), pin.download().version());
-        all.add(JdkLines.unpacked(at, folder, pin.download(), where));
+        all.add(JdkLines.unpacked(at, folder, jdk, where));
         all.addAll(JdkLines.home(at, folder, where));
         if (pin.vendor().equals("GraalVM")) {
             all.add(Answers.line(at, "env.GRAALVM_HOME", "/opt/" + folder, where));
             return Pinned.GRAALVM;
         }
         return Pinned.JDK;
+    }
+
+    private static ToolArchives.Archive pinned(List<JdkPin> pins, Processor processor) {
+        return pins.stream()
+                .filter(pin -> pin.processor() == processor)
+                .<ToolArchives.Archive>map(pin -> new ToolArchives.Found(pin.download()))
+                .findFirst()
+                .orElseGet(
+                        () ->
+                                new ToolArchives.Missing(
+                                        "the pom pins no JDK for " + processor.shown()));
+    }
+
+    // The prompt shows a tool's note but no image line's, so what differs is said at the tool too.
+    private static void uneven(List<Finding> all, String key, ToolArchives tool, String said) {
+        if (tool.uneven()) {
+            find(all, key).ifPresent(at -> annotate(all, at, false, tool.said(said)));
+        }
     }
 
     private static void annotate(List<Finding> all, Finding which, boolean unknown, String why) {
@@ -206,13 +239,19 @@ final class ToolResolver {
             return;
         }
         try {
-            ToolDownload jdk = jdks.temurin(major);
+            ToolArchives jdk = jdks.temurin(major);
             all.removeIf(packages);
             Finding at = anchor.get();
-            String where = "Temurin " + jdk.version() + " for Java " + major;
+            String temurin = "Temurin %s for Java " + major;
+            String where = jdk.said(temurin);
             String folder = JdkLines.newest("Temurin", major);
             all.add(JdkLines.unpacked(at, folder, jdk, where));
             all.addAll(JdkLines.home(at, folder, where));
+            if (jdk.uneven() && find(all, JAVA).isEmpty()) {
+                // With no release asked, no tool would tell the person.
+                all.add(Answers.line(at, JAVA, Integer.toString(major), at.note()));
+            }
+            uneven(all, JAVA, jdk, temurin);
         } catch (ToolUnavailable e) {
             if (e.openJdk()) {
                 // A distribution's package of that release is no less open, and its version is not
@@ -301,13 +340,15 @@ final class ToolResolver {
     private void resolveGraalvm(List<Finding> all, int major) {
         Finding at = find(all, "graalvm.version").orElseThrow();
         try {
-            ToolDownload graalvm = jdks.graalvm(major);
-            String where = "GraalVM " + graalvm.version() + " for Java " + major;
+            ToolArchives graalvm = jdks.graalvm(major);
+            String asked = "GraalVM %s for Java " + major;
+            String where = graalvm.said(asked);
             String folder = JdkLines.newest("GraalVM", major);
             all.add(JdkLines.unpacked(at, folder, graalvm, where));
             // After the project's JDK is linked, so that one's java stays the first.
             all.add(JdkLines.beside(at, folder, where));
             all.add(Answers.line(at, "env.GRAALVM_HOME", "/opt/" + folder, where));
+            uneven(all, "graalvm.version", graalvm, asked);
         } catch (ToolUnavailable e) {
             // No package stands in for it, so it is left unknown.
             noted(

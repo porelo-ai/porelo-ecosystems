@@ -86,7 +86,8 @@ public record ToolArchives(Archive x64, Archive arm64) implements ToolSource {
     /**
      * What is installed, in words for a note.
      *
-     * @param tool the tool with {@code %s} for its version, such as {@code Temurin %s for Java 21}
+     * @param tool the tool, with {@code %s} where its version is to stand, such as {@code Temurin
+     *     %s for Java 21}
      * @return the words, naming each processor's version where they differ and the one without an
      *     archive
      */

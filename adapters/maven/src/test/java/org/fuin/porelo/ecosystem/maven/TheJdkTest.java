@@ -60,6 +60,33 @@ class TheJdkTest extends DetectionCase {
         assertThat(detection.unplaced()).as("another platform's pin is no JDK here").isEmpty();
     }
 
+    @Test
+    void aPomsPinForArm64IsReadBesideTheOneForX64() throws IOException {
+        String x64 = GRAAL.formatted("25.6.5.1", "linux-x64_bin.tar.gz");
+        f.pom(
+                "pom.xml",
+                project(
+                        "child",
+                        """
+                          <properties>
+                            <g.url>%s</g.url>
+                            <g.sha256>%s</g.sha256>
+                            <g.arm64.url>%s</g.arm64.url>
+                            <g.arm64.sha256>%s</g.arm64.sha256>
+                          </properties>
+                        """
+                                .formatted(
+                                        x64,
+                                        "c".repeat(64),
+                                        x64.replace("x64", "aarch64"),
+                                        "d".repeat(64))));
+
+        assertThat(detect().findings())
+                .extracting(Finding::key)
+                .as("both, for the resolver to join")
+                .contains("jdk.pin.g", "jdk.pin.g.arm64");
+    }
+
     /** Harm prevented: a pin the adapter cannot take goes unsaid, and another JDK is taken. */
     @Test
     void aJdkPinWithoutADigestIsNamed() throws IOException {

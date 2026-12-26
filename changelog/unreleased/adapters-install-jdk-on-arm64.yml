@@ -1,0 +1,2 @@
+title: The image lines for a JDK, GraalVM and shfmt name the archives for x86-64 and for arm64, each with its digest, and take the one of the machine the image is built on, so one `project.yml` serves a team with both; a processor the vendor or the pom has no archive for ends the image build with the reason, which the draft says at the tool.
+type: changed

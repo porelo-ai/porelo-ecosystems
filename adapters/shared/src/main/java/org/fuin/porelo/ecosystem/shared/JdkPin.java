@@ -1,5 +1,6 @@
 package org.fuin.porelo.ecosystem.shared;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -9,15 +10,19 @@ import java.util.regex.Pattern;
  *
  * @param vendor whose JDK it is, {@code GraalVM} or {@code Temurin}
  * @param major its major version
+ * @param processor the one it runs on
  * @param download the archive, checked as a vendor's answer is
  */
-public record JdkPin(String vendor, int major, ToolDownload download) {
+public record JdkPin(String vendor, int major, Processor processor, ToolDownload download) {
     private static final Pattern TEMURIN =
             Pattern.compile(
-                    "OpenJDK(\\d{1,4})U-jdk_x64_linux_hotspot_([0-9][0-9A-Za-z._-]{0,39})\\.tar\\.gz");
+                    "OpenJDK(\\d{1,4})U-jdk_(x64|aarch64)_linux_hotspot_([0-9][0-9A-Za-z._-]{0,39})\\.tar\\.gz");
+
+    private static final List<String> LINUX_PROCESSORS =
+            List.of("x64", "x86_64", "amd64", "aarch64", "arm64");
 
     /**
-     * Whether an address names a JDK archive for Linux on x64, of any vendor.
+     * Whether an address names a JDK archive for Linux on x86-64 or arm64, of any vendor.
      *
      * @param url the address as written
      * @return true when its file name says so
@@ -26,7 +31,7 @@ public record JdkPin(String vendor, int major, ToolDownload download) {
         String name = fileName(url).toLowerCase(Locale.ROOT);
         return name.contains("jdk")
                 && name.contains("linux")
-                && (name.contains("x64") || name.contains("x86_64") || name.contains("amd64"))
+                && LINUX_PROCESSORS.stream().anyMatch(name::contains)
                 && (name.endsWith(".tar.gz") || name.endsWith(".tgz") || name.endsWith(".zip"));
     }
 
@@ -48,18 +53,40 @@ public record JdkPin(String vendor, int major, ToolDownload download) {
             String version = graalvm.group("version");
             Java4Shell.refuseOpen("GraalVM CE", major, graalvm.group("release"), version);
             return new JdkPin(
-                    "GraalVM", major, new ToolDownload(version, url, hex, JdkDownloads.HOSTS));
+                    "GraalVM",
+                    major,
+                    processor(graalvm.group("processor")),
+                    new ToolDownload(version, url, hex, JdkDownloads.HOSTS));
         }
         Matcher temurin = TEMURIN.matcher(name);
         if (temurin.matches()) {
             int major = Integer.parseInt(temurin.group(1));
-            Java4Shell.refuseOpen("Temurin", major, null, temurin.group(2));
+            Java4Shell.refuseOpen("Temurin", major, null, temurin.group(3));
             return new JdkPin(
                     "Temurin",
                     major,
-                    new ToolDownload(temurin.group(2), url, hex, JdkDownloads.HOSTS));
+                    processor(temurin.group(2)),
+                    new ToolDownload(temurin.group(3), url, hex, JdkDownloads.HOSTS));
         }
         throw new ToolUnavailable("its file name " + name + " is no GraalVM CE or Temurin archive");
+    }
+
+    /**
+     * Whether two pins are one release of one JDK, each for its own processor.
+     *
+     * @param other the other pin
+     * @return true when their archives' names differ in the processor alone
+     */
+    public boolean isForTheOtherProcessor(JdkPin other) {
+        return processor != other.processor && release().equals(other.release());
+    }
+
+    private String release() {
+        return fileName(download.url()).replace(processor.jdk(), "");
+    }
+
+    private static Processor processor(String named) {
+        return named.equals(Processor.ARM64.jdk()) ? Processor.ARM64 : Processor.X86_64;
     }
 
     private static String fileName(String url) {

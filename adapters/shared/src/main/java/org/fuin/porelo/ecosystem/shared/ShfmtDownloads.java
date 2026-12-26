@@ -32,13 +32,13 @@ public final class ShfmtDownloads {
     }
 
     /**
-     * The Linux x86-64 binary of exactly one version.
+     * The Linux binaries of exactly one version, which a release has for x86-64 at least.
      *
      * @param version the version as Spotless takes it, such as {@code 3.12.0}
-     * @return its binary
+     * @return its binaries
      * @throws ToolUnavailable when the release, its binary or its digest is not found
      */
-    public ToolDownload shfmt(String version) {
+    public ToolArchives shfmt(String version) {
         if (!VERSION.matcher(version).matches()) {
             throw new ToolUnavailable("no plain version of shfmt: " + version);
         }
@@ -48,24 +48,49 @@ public final class ShfmtDownloads {
                 || release.at("assets").filter(JsonNode::isArray).isEmpty()) {
             throw new ToolUnavailable("shfmt names no stable release " + version);
         }
-        String name = "shfmt_v" + version + "_linux_amd64";
-        JsonNode binary =
-                asset(release, name)
+        String prefix = "shfmt_v" + version + "_linux_";
+        JsonNode x64 =
+                asset(release, prefix + "amd64")
                         .orElseThrow(
                                 () ->
                                         new ToolUnavailable(
                                                 "shfmt's release "
                                                         + version
                                                         + " holds no Linux x86-64 binary"));
-        return new ToolDownload(
-                version,
-                text(binary, "browser_download_url"),
-                githubDigest(binary).orElseGet(() -> fromSums(release, name)),
-                Set.of("github.com"));
+        return new ToolArchives(
+                binary(version, x64, release)
+                        .orElseThrow(
+                                () ->
+                                        new ToolUnavailable(
+                                                "shfmt's release names no digest of "
+                                                        + text(x64, "name"))),
+                asset(release, prefix + "arm64")
+                        .flatMap(its -> binary(version, its, release))
+                        .orElseGet(
+                                () ->
+                                        new ToolArchives.Missing(
+                                                "shfmt "
+                                                        + version
+                                                        + " has no Linux binary with a digest for "
+                                                        + Processor.ARM64.shown())));
+    }
+
+    private Optional<ToolArchives.Archive> binary(
+            String version, JsonNode binary, JsonNode release) {
+        return githubDigest(binary)
+                .or(() -> fromSums(release, text(binary, "name")))
+                .map(
+                        digest ->
+                                new ToolArchives.Found(
+                                        new ToolDownload(
+                                                version,
+                                                text(binary, "browser_download_url"),
+                                                digest,
+                                                Set.of("github.com"))));
     }
 
     // A release before GitHub named digests lists them in one file beside the binaries.
-    private String fromSums(JsonNode release, String name) {
+    private Optional<String> fromSums(JsonNode release, String name) {
         Optional<JsonNode> sums = asset(release, SUMS);
         if (sums.isPresent()) {
             String url = text(sums.get(), "browser_download_url");
@@ -75,11 +100,11 @@ public final class ShfmtDownloads {
                     String[] parts = line.strip().split("\\s+");
                     if (parts.length == 2
                             && (parts[1].equals(name) || parts[1].equals("*" + name))) {
-                        return parts[0];
+                        return Optional.of(parts[0]);
                     }
                 }
             }
         }
-        throw new ToolUnavailable("shfmt's release names no digest of " + name);
+        return Optional.empty();
     }
 }

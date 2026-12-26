@@ -39,17 +39,29 @@ class JdkDownloadsTest {
         answers.put(
                 "https://api.adoptium.net/v3/assets/latest/"
                         + major
-                        + "/hotspot?architecture=x64&image_type=jdk&os=linux&vendor=eclipse",
+                        + "/hotspot?image_type=jdk&os=linux&vendor=eclipse",
                 json);
     }
 
-    // Adoptium's semver folds a fourth part into its build number; openjdk_version keeps it.
     private static String temurin(String version, String link, String checksum) {
+        return "[" + row("x64", version, link, checksum) + "]";
+    }
+
+    // Adoptium's semver folds a fourth part into its build number; openjdk_version keeps it.
+    private static String row(String processor, String version, String link, String checksum) {
         return """
-                [{"binary":{"package":{"checksum":"%s","link":"%s"}},
-                  "version":{"openjdk_version":"%s","semver":"%s"}}]
+                {"binary":{"architecture":"%s","package":{"checksum":"%s","link":"%s"}},
+                  "version":{"openjdk_version":"%s","semver":"%s"}}
                 """
-                .formatted(checksum, link, version, version);
+                .formatted(processor, checksum, link, version, version);
+    }
+
+    private static ToolDownload x64(ToolArchives tool) {
+        return ((ToolArchives.Found) tool.x64()).tool();
+    }
+
+    private static ToolDownload arm64(ToolArchives tool) {
+        return ((ToolArchives.Found) tool.arm64()).tool();
     }
 
     /** Harm prevented: a build gets another JDK than asked, or none, or one it cannot check. */
@@ -60,9 +72,69 @@ class JdkDownloadsTest {
             String link = "https://github.com/adoptium/temurin21-binaries/jdk.tar.gz";
             temurinAnswers(21, temurin("21.0.13+9-LTS", link, SHA256));
 
-            assertThat(tools.temurin(21))
+            assertThat(x64(tools.temurin(21)))
                     .as("exactly what the vendor names")
                     .isEqualTo(new ToolDownload("21.0.13+9-LTS", link, SHA256, JdkDownloads.HOSTS));
+        }
+
+        private static final String LINK_ARM = "https://github.com/adoptium/arm64.tar.gz";
+        private static final String LINK_X86 = "https://github.com/adoptium/x64.tar.gz";
+
+        /** Harm prevented: a machine gets the other's archive, or waits for the other's release. */
+        @Test
+        void eachProcessorGetsItsOwnNewest() {
+            temurinAnswers(
+                    21,
+                    "["
+                            + row("riscv64", "21.0.15+1-LTS", LINK_X86 + ".x", SHA256)
+                            + ","
+                            + row("aarch64", "21.0.13+9-LTS", LINK_ARM, "b".repeat(64))
+                            + ","
+                            + row("x64", "21.0.14+7-LTS", LINK_X86, SHA256)
+                            + "]");
+
+            ToolArchives both = tools.temurin(21);
+
+            assertThat(x64(both))
+                    .as("x86-64's own row, wherever it stands")
+                    .isEqualTo(
+                            new ToolDownload(
+                                    "21.0.14+7-LTS", LINK_X86, SHA256, JdkDownloads.HOSTS));
+            assertThat(arm64(both))
+                    .as("arm64's own, with its own digest")
+                    .isEqualTo(
+                            new ToolDownload(
+                                    "21.0.13+9-LTS", LINK_ARM, "b".repeat(64), JdkDownloads.HOSTS));
+            assertThat(both.said("Temurin %s for Java 21"))
+                    .as("the person reads that they differ")
+                    .isEqualTo(
+                            "Temurin 21.0.14+7-LTS on x86-64 and 21.0.13+9-LTS on arm64 for Java 21");
+        }
+
+        @Test
+        void aProcessorTheVendorListsNoneForHasTheReason() {
+            temurinAnswers(21, temurin("21.0.14+7-LTS", LINK_X86, SHA256));
+
+            assertThat(tools.temurin(21).arm64())
+                    .as("none is put in its place")
+                    .isEqualTo(new ToolArchives.Missing("Temurin names no JDK 21 for arm64"));
+        }
+
+        /** Harm prevented: an open JDK goes into the image of one processor. */
+        @Test
+        void anOpenJdkOfOneProcessorIsNoArchiveForIt() {
+            temurinAnswers(
+                    25,
+                    "["
+                            + row("x64", "25.0.5.1+2-LTS", LINK_X86, SHA256)
+                            + ","
+                            + row("aarch64", "25.0.5+11-LTS", LINK_ARM, SHA256)
+                            + "]");
+
+            ToolArchives both = tools.temurin(25);
+
+            assertThat(both.version()).as("the fixed one stays").isEqualTo("25.0.5.1+2-LTS");
+            assertThat(both.arm64().toString()).as("refused, and why").contains("Java4Shell");
         }
 
         /** Harm prevented: the fixed JDK is refused, or an open one taken, by a folded version. */
@@ -72,7 +144,7 @@ class JdkDownloadsTest {
             temurinAnswers(
                     25,
                     """
-                    [{"binary":{"package":{"checksum":"%s","link":"%s"}},
+                    [{"binary":{"architecture":"x64","package":{"checksum":"%s","link":"%s"}},
                       "version":{"openjdk_version":"25.0.5.1+2-LTS",
                                  "semver":"25.0.5+100000002.0.LTS"}}]
                     """
@@ -252,7 +324,7 @@ class JdkDownloadsTest {
                             .formatted(archive, base));
             answers.put(base + archive + ".sha256", SHA256 + "\n");
 
-            assertThat(tools.graalvm(21).digest())
+            assertThat(x64(tools.graalvm(21)).digest())
                     .as("every JDK 21 and 17 release is such a one")
                     .isEqualTo(SHA256);
         }
@@ -330,13 +402,65 @@ class JdkDownloadsTest {
                                     "graalvm-community-jdk-25i6-25.0.5.1_linux-x64_bin.tar.gz")
                             + "]");
 
-            assertThat(tools.graalvm(25))
+            assertThat(x64(tools.graalvm(25)))
                     .as("a filter on jdk-25 would stop at 25.0.2")
                     .satisfies(
                             g -> {
                                 assertThat(g.version()).as("version").isEqualTo("25.0.5.1");
                                 assertThat(g.digest()).as("no algorithm's name").isEqualTo(SHA256);
                             });
+        }
+
+        /**
+         * Harm prevented: an arm64 image without a GraalVM, or with another version than x86-64.
+         */
+        @Test
+        void bothArchivesComeFromTheOneReleaseX64Chose() {
+            String arm64 = "graalvm-community-jdk-25i6-25.0.5.1_linux-aarch64_bin.tar.gz";
+            String newer = "graalvm-community-jdk-25i7-25.0.6_linux-aarch64_bin.tar.gz";
+            answers.put(
+                    RELEASES,
+                    "["
+                            + release(false, newer)
+                            + """
+                            ,{"prerelease":false,"draft":false,"assets":[
+                               {"name":"%1$s","browser_download_url":"https://github.com/%1$s",
+                                "digest":"sha256:%2$s"},
+                               {"name":"%3$s","browser_download_url":"https://github.com/%3$s",
+                                "digest":"sha256:%4$s"}]}]
+                            """
+                                    .formatted(
+                                            arm64,
+                                            "b".repeat(64),
+                                            arm64.replace("aarch64", "x64"),
+                                            SHA256));
+
+            ToolArchives both = tools.graalvm(25);
+
+            assertThat(x64(both).version()).as("chosen by x86-64").isEqualTo("25.0.5.1");
+            assertThat(arm64(both))
+                    .as("the same version, its own archive and digest")
+                    .isEqualTo(
+                            new ToolDownload(
+                                    "25.0.5.1",
+                                    "https://github.com/" + arm64,
+                                    "b".repeat(64),
+                                    JdkDownloads.HOSTS));
+        }
+
+        @Test
+        void aReleaseWithoutAnArm64ArchiveHasTheReason() {
+            answers.put(
+                    RELEASES,
+                    "["
+                            + release(false, "graalvm-community-jdk-21.0.2_linux-x64_bin.tar.gz")
+                            + "]");
+
+            assertThat(tools.graalvm(21).arm64())
+                    .as("x86-64 still installs")
+                    .isEqualTo(
+                            new ToolArchives.Missing(
+                                    "GraalVM CE 21.0.2 has no archive with a digest for arm64"));
         }
 
         @Test
@@ -485,7 +609,7 @@ class JdkDownloadsTest {
             temurinAnswers(
                     21,
                     """
-                    [{"binary":{"package":{"checksum":"%1$s","link":"%2$s","link":"%2$s.x"}},
+                    [{"binary":{"architecture":"x64","package":{"checksum":"%1$s","link":"%2$s","link":"%2$s.x"}},
                       "version":{"openjdk_version":"21.0.13+9-LTS","semver":"21.0.13+9.0.LTS"}}]
                     """
                             .formatted(SHA256, link));

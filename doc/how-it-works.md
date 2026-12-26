@@ -39,6 +39,7 @@ Porelo refuses an adapter whose describe it does not speak, and calls no functio
    adapter for its plain secret, which the adapter reads again from the settings and Porelo writes to the vault at
    once; a server it cannot offer, such as one with only a private key or several headers, is named with the reason.
 4. Porelo turns the answer into a draft of `project.yml`: image lines that fetch each tool by its address and checksum,
+   each naming the archive for x86-64 and the one for arm64 where the vendor packs a tool for each processor,
    variables such as `JAVA_HOME`, and the hosts a build reaches. The person reads the draft and confirms it; nothing an
    adapter found counts before that.
 5. **Configure** writes the tool's settings for a task, such as the Maven settings that reach the project's

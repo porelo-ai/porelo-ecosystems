@@ -12,6 +12,7 @@ import org.fuin.porelo.ecosystem.shared.HostUrl;
 import org.fuin.porelo.ecosystem.shared.JdkDownloads;
 import org.fuin.porelo.ecosystem.shared.JdkLines;
 import org.fuin.porelo.ecosystem.shared.JsonNode;
+import org.fuin.porelo.ecosystem.shared.ToolArchives;
 import org.fuin.porelo.ecosystem.shared.ToolDownload;
 import org.fuin.porelo.ecosystem.shared.ToolLines;
 import org.fuin.porelo.ecosystem.shared.ToolUnavailable;
@@ -68,9 +69,9 @@ final class ToolResolver {
         String major = asked.value();
         String packageKey = "package." + JavaNeeds.packageOf(Integer.parseInt(major));
         try {
-            ToolDownload jdk = jdks.temurin(Integer.parseInt(major));
+            ToolArchives jdk = jdks.temurin(Integer.parseInt(major));
             String folder = JdkLines.newest("Temurin", Integer.parseInt(major));
-            String note = "Temurin " + jdk.version() + ", " + asked.note();
+            String note = jdk.said("Temurin %s, " + asked.note());
             all.removeIf(f -> f.key().equals(packageKey));
             all.add(JdkLines.unpacked(asked, folder, jdk, note));
             // Gradle looks for installed JDKs there.
@@ -83,6 +84,11 @@ final class ToolResolver {
                             note));
             if (asked.key().equals(JavaNeeds.MAIN)) {
                 all.addAll(main(asked, folder, note));
+            }
+            if (jdk.uneven()) {
+                // The prompt shows a tool's note but no image line's.
+                all.replaceAll(
+                        f -> f.equals(asked) ? Answers.line(f, f.key(), f.value(), note) : f);
             }
         } catch (ToolUnavailable e) {
             // A distribution's package of a JDK open to Java4Shell is no less open.

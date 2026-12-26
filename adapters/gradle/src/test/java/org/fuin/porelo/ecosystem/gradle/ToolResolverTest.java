@@ -139,6 +139,21 @@ class ToolResolverTest extends DetectionCase {
                 .satisfies(x -> assertThat(x.note()).contains("api.adoptium.net did not answer"));
     }
 
+    /** Harm prevented: a person on arm64 confirms a file whose image never builds there. */
+    @Test
+    void aJdkWithoutAnArm64ArchiveIsSaidAtTheJavaVersion() throws IOException {
+        f.wrapper("9.5.1").write("build.gradle", "jvmToolchain(21)");
+
+        List<Finding> answer = resolve(vendors(), false);
+
+        assertThat(value(answer, "run.1-java-21"))
+                .contains("aarch64) echo 'Temurin names no JDK 21 for arm64' >&2; exit 1 ;;");
+        assertThat(answer)
+                .filteredOn(x -> x.key().equals("gradle.java.version"))
+                .singleElement()
+                .satisfies(x -> assertThat(x.note()).contains("on arm64 the image build ends"));
+    }
+
     @Test
     void aJdkOpenToJava4ShellIsNoneAndItsPackageNeither() throws IOException {
         f.wrapper("9.5.1").write("build.gradle", "jvmToolchain(25)");
@@ -168,8 +183,9 @@ class ToolResolverTest extends DetectionCase {
             }
             String major = uri.getPath().replaceAll(".*/latest/(\\d+)/.*", "$1");
             return """
-                   [{"binary":{"package":{"link":"https://github.com/adoptium/x/OpenJDK%1$s.tar.gz",
-                     "checksum":"%2$s"}},"version":{"openjdk_version":"%1$s.0.3+9"}}]
+                   [{"binary":{"architecture":"x64","package":{
+                       "link":"https://github.com/adoptium/x/OpenJDK%1$s.tar.gz","checksum":"%2$s"}},
+                     "version":{"openjdk_version":"%1$s.0.3+9"}}]
                    """
                     .formatted(major, DIGEST);
         };

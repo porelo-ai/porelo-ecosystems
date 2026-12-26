@@ -71,13 +71,33 @@ class ShfmtDownloadsTest {
                 asset("3.12.0", "shfmt_v3.12.0_linux_amd64", "\"sha256:" + DIGEST + "\""));
 
         assertThat(tools.shfmt("3.12.0"))
-                .as("exactly the version pinned, for the image's machine")
+                .as("exactly the version pinned, for each processor with its own digest")
+                .isEqualTo(new ToolArchives(binary("amd64", DIGEST), binary("arm64", OTHER)));
+    }
+
+    private static ToolArchives.Archive binary(String processor, String digest) {
+        return new ToolArchives.Found(
+                new ToolDownload(
+                        "3.12.0",
+                        DOWNLOAD + "3.12.0/shfmt_v3.12.0_linux_" + processor,
+                        digest,
+                        JdkDownloads.HOSTS));
+    }
+
+    @Test
+    void aReleaseWithoutAnArm64BinaryStillServesX64() {
+        release(
+                "3.12.0",
+                false,
+                asset("3.12.0", "shfmt_v3.12.0_linux_amd64", "\"sha256:" + DIGEST + "\""));
+
+        assertThat(tools.shfmt("3.12.0"))
+                .as("and says why arm64 has none")
                 .isEqualTo(
-                        new ToolDownload(
-                                "3.12.0",
-                                DOWNLOAD + "3.12.0/shfmt_v3.12.0_linux_amd64",
-                                DIGEST,
-                                JdkDownloads.HOSTS));
+                        new ToolArchives(
+                                binary("amd64", DIGEST),
+                                new ToolArchives.Missing(
+                                        "shfmt 3.12.0 has no Linux binary with a digest for arm64")));
     }
 
     @Test
@@ -86,14 +106,16 @@ class ShfmtDownloadsTest {
                 "3.8.0",
                 false,
                 asset("3.8.0", "sha256sums.txt", "null"),
+                asset("3.8.0", "shfmt_v3.8.0_linux_arm64", "null"),
                 asset("3.8.0", "shfmt_v3.8.0_linux_amd64", "null"));
         answers.put(
                 DOWNLOAD + "3.8.0/sha256sums.txt",
                 OTHER + "  shfmt_v3.8.0_linux_arm64\n" + DIGEST + "  shfmt_v3.8.0_linux_amd64\n");
 
-        assertThat(tools.shfmt("3.8.0").digest())
-                .as("the line of the binary itself, not another's")
-                .isEqualTo(DIGEST);
+        assertThat(tools.shfmt("3.8.0").downloads())
+                .extracting(ToolDownload::digest)
+                .as("the line of each binary itself, not another's")
+                .containsExactly(DIGEST, OTHER);
     }
 
     @Test
@@ -104,6 +126,21 @@ class ShfmtDownloadsTest {
                 .as("without a digest the binary is not taken")
                 .isInstanceOf(ToolUnavailable.class)
                 .hasMessageContaining("digest");
+    }
+
+    /** Harm prevented: x86-64 loses its shfmt over a digest only arm64's binary lacks. */
+    @Test
+    void anArm64BinaryWithoutADigestIsNoneAndX64Stays() {
+        release(
+                "3.12.0",
+                false,
+                asset("3.12.0", "shfmt_v3.12.0_linux_arm64", "null"),
+                asset("3.12.0", "shfmt_v3.12.0_linux_amd64", "\"sha256:" + DIGEST + "\""));
+
+        ToolArchives both = tools.shfmt("3.12.0");
+
+        assertThat(both.x64()).isEqualTo(binary("amd64", DIGEST));
+        assertThat(both.arm64()).as("never unchecked").isInstanceOf(ToolArchives.Missing.class);
     }
 
     @Test

@@ -19,6 +19,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /** Harm prevented: a project gets a distribution's version, or no tool at all. */
 class ToolResolverTest {
+    private static final String OTHER = "e".repeat(64);
     private static final String SHA256 = "a".repeat(64);
     private static final String DIST =
             "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/";
@@ -51,12 +52,16 @@ class ToolResolverTest {
         answers.put(
                 "https://api.adoptium.net/v3/assets/latest/"
                         + major
-                        + "/hotspot?architecture=x64&image_type=jdk&os=linux&vendor=eclipse",
+                        + "/hotspot?image_type=jdk&os=linux&vendor=eclipse",
                 """
-                [{"binary":{"package":{"checksum":"%s","link":"https://github.com/j%d.tgz"}},
-                  "version":{"openjdk_version":"%d.0.6+8-LTS","semver":"%d.0.6+8.0.LTS"}}]
+                [{"binary":{"architecture":"x64",
+                   "package":{"checksum":"%1$s","link":"https://github.com/j%3$d.tgz"}},
+                  "version":{"openjdk_version":"%3$d.0.6+8-LTS","semver":"%3$d.0.6+8.0.LTS"}},
+                 {"binary":{"architecture":"aarch64",
+                   "package":{"checksum":"%2$s","link":"https://github.com/j%3$d-arm64.tgz"}},
+                  "version":{"openjdk_version":"%3$d.0.6+8-LTS","semver":"%3$d.0.6+8.0.LTS"}}]
                 """
-                        .formatted(SHA256, major, major, major));
+                        .formatted(SHA256, OTHER, major));
     }
 
     private void maven() {
@@ -74,9 +79,11 @@ class ToolResolverTest {
                 """
                 [{"prerelease":false,"draft":false,"assets":[
                   {"name":"graalvm-community-jdk-%di6-%d.0.5.1_linux-x64_bin.tar.gz",
-                   "browser_download_url":"https://github.com/g.tgz","digest":"sha256:%s"}]}]
+                   "browser_download_url":"https://github.com/g.tgz","digest":"sha256:%s"},
+                  {"name":"graalvm-community-jdk-%di6-%d.0.5.1_linux-aarch64_bin.tar.gz",
+                   "browser_download_url":"https://github.com/g-arm64.tgz","digest":"sha256:%s"}]}]
                 """
-                        .formatted(major, major, SHA256));
+                        .formatted(major, major, SHA256, major, major, OTHER));
     }
 
     private Finding only(List<Finding> all, String key) {
@@ -464,9 +471,68 @@ class ToolResolverTest {
                 """
                 {"tag_name":"v%s","prerelease":false,"draft":false,"assets":[
                   {"name":"shfmt_v%s_linux_amd64","digest":"sha256:%s",
-                   "browser_download_url":"https://github.com/mvdan/sh/releases/download/v%s/shfmt_v%s_linux_amd64"}]}
+                   "browser_download_url":"https://github.com/mvdan/sh/releases/download/v%s/shfmt_v%s_linux_amd64"},
+                  {"name":"shfmt_v%s_linux_arm64","digest":"sha256:%s",
+                   "browser_download_url":"https://github.com/mvdan/sh/releases/download/v%s/shfmt_v%s_linux_arm64"}]}
                 """
-                        .formatted(version, version, SHA256, version, version));
+                        .formatted(
+                                version, version, SHA256, version, version, version, OTHER, version,
+                                version));
+    }
+
+    /** Harm prevented: one committed file serves half of a team, or checks the wrong digest. */
+    @Test
+    void eachLineHoldsBothProcessorsArchivesWithTheirOwnDigests() {
+        asked.add(finding("maven.java.version", "25", false));
+        asked.add(finding("package.openjdk-25-jdk-headless", "x", false));
+        asked.add(finding("graalvm.version", "", false));
+        asked.add(finding("shfmt.version", "3.12.0", false));
+        temurin(25);
+        graalvm(25);
+        shfmt("3.12.0");
+
+        List<Finding> all = resolver.resolve(asked);
+
+        String shfmt = "https://github.com/mvdan/sh/releases/download/v3.12.0/shfmt_v3.12.0_linux_";
+        Map.of(
+                        "run.1-java-25",
+                        List.of("https://github.com/j25.tgz", "https://github.com/j25-arm64.tgz"),
+                        "run.1-graalvm-25",
+                        List.of("https://github.com/g.tgz", "https://github.com/g-arm64.tgz"),
+                        "run.4-shfmt",
+                        List.of(shfmt + "amd64", shfmt + "arm64"))
+                .forEach(
+                        (key, urls) ->
+                                assertThat(only(all, key).value())
+                                        .as(key)
+                                        .contains(
+                                                "x86_64) url='%s'; sum='%s';"
+                                                        .formatted(urls.getFirst(), SHA256),
+                                                "aarch64) url='%s'; sum='%s';"
+                                                        .formatted(urls.getLast(), OTHER)));
+        assertThat(only(all, "maven.java.version").note())
+                .as("nothing to tell where both get the same")
+                .isEqualTo("what Detect said");
+    }
+
+    /** Harm prevented: a person on arm64 confirms a file whose image never builds there. */
+    @Test
+    void aToolWithoutAnArm64ArchiveSaysSoAtTheToolBeforeItIsConfirmed() {
+        asked.add(finding("maven.java.version", "21", false));
+        asked.add(finding("package.openjdk-21-jdk-headless", "x", false));
+        temurin(21);
+        answers.replaceAll((address, answer) -> answer.replace("aarch64", "riscv64"));
+
+        List<Finding> all = resolver.resolve(asked);
+
+        assertThat(only(all, "maven.java.version").note())
+                .as("the note beside the tool")
+                .contains(
+                        "Temurin 21.0.6+8-LTS for Java 21",
+                        "on arm64 the image build ends: Temurin names no JDK 21 for arm64");
+        assertThat(only(all, "run.1-java-21").value())
+                .as("and the line says it again")
+                .contains("aarch64) echo 'Temurin names no JDK 21 for arm64' >&2; exit 1 ;;");
     }
 
     /** Harm prevented: Spotless fails every script on an shfmt of another version, or none. */
@@ -557,6 +623,54 @@ class ToolResolverTest {
                 .noneMatch(f -> f.key().startsWith("package.openjdk-"));
     }
 
+    /** Harm prevented: with no release asked, nothing tells the person what arm64 lacks. */
+    @Test
+    void whatArm64LacksIsSaidThoughNoReleaseIsAsked() {
+        asked.add(finding("package.default-jdk-headless", "default-jdk-headless", false));
+        temurin(25);
+        answers.replaceAll((address, answer) -> answer.replace("aarch64", "riscv64"));
+
+        assertThat(only(resolver.resolve(asked), "maven.java.version").note())
+                .as("the tool that stands for the JDK taken")
+                .contains("on arm64 the image build ends");
+    }
+
+    /** Harm prevented: an arm64 machine silently builds with a JDK the pom does not pin. */
+    @Test
+    void aPinForX64AloneEndsTheBuildOnArm64WithTheReason() {
+        asked.add(finding("maven.java.version", "21", false));
+        asked.add(finding("package.openjdk-21-jdk-headless", "x", false));
+        asked.add(pin("t", PINNED_TEMURIN_21));
+        temurin(21);
+
+        List<Finding> all = resolver.resolve(asked);
+
+        assertThat(only(all, "run.1-java-21.0.4-7").value())
+                .as("nothing is put in its place")
+                .contains("aarch64) echo 'the pom pins no JDK for arm64' >&2; exit 1 ;;");
+        assertThat(only(all, "jdk.pin.t").note())
+                .as("said at the pin")
+                .contains("on arm64 the image build ends: the pom pins no JDK for arm64");
+    }
+
+    /** Harm prevented: a pom that serves both processors gets no JDK, as if it pinned two. */
+    @Test
+    void thePinsOfOneJdkForEachProcessorMakeOneLine() {
+        String arm64 = PINNED_TEMURIN_21.replace("x64", "aarch64");
+        asked.add(finding("maven.java.version", "21", false));
+        asked.add(finding("package.openjdk-21-jdk-headless", "x", false));
+        asked.add(pin("arm", arm64));
+        asked.add(pin("intel", PINNED_TEMURIN_21));
+
+        List<Finding> all = resolver.resolve(asked);
+
+        assertThat(only(all, "run.1-java-21.0.4-7").value())
+                .as("each at its own processor, in whatever order the pom names them")
+                .contains(
+                        "x86_64) url='" + PINNED_TEMURIN_21 + "'", "aarch64) url='" + arm64 + "'");
+        assertThat(only(all, "jdk.pin.arm").unknown()).as("settled").isFalse();
+    }
+
     /** Harm prevented: a checkout's pin installs a GraalVM whose Base64 decoder runs data. */
     @Test
     void aPinnedGraalvmOpenToJava4ShellGivesWayToTheVendorsNewest() {
@@ -617,10 +731,10 @@ class ToolResolverTest {
         }
         asked.add(finding(packageKey, packageKey.substring("package.".length()), false));
         answers.put(
-                "https://api.adoptium.net/v3/assets/latest/25/hotspot?architecture=x64&image_type=jdk"
+                "https://api.adoptium.net/v3/assets/latest/25/hotspot?image_type=jdk"
                         + "&os=linux&vendor=eclipse",
                 """
-                [{"binary":{"package":{"checksum":"%s","link":"https://github.com/j25.tgz"}},
+                [{"binary":{"architecture":"x64","package":{"checksum":"%s","link":"https://github.com/j25.tgz"}},
                   "version":{"openjdk_version":"25.0.5+11-LTS","semver":"25.0.5+11.0.LTS"}}]
                 """
                         .formatted(SHA256));

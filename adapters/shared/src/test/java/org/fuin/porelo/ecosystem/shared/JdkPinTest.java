@@ -89,6 +89,34 @@ class JdkPinTest {
         assertThat(pin.major()).as("the floor is JDK 25's").isEqualTo(21);
     }
 
+    /** Harm prevented: a pom's two archives of one JDK count as two JDKs, and none is taken. */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                GRAALVM + "graal-25.6.5.1/graalvm-community-jdk-25i6-25.0.5.1_linux-x64_bin.tar.gz",
+                "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.4%2B7/"
+                        + "OpenJDK21U-jdk_x64_linux_hotspot_21.0.4_7.tar.gz"
+            })
+    void thePinsOfOneReleaseForEachProcessorBelongTogether(String url) {
+        JdkPin x64 = JdkPin.of(url, DIGEST);
+        String other = url.replace("x64", "aarch64");
+        JdkPin arm64 = JdkPin.of(other, DIGEST);
+
+        assertThat(JdkPin.isLinuxJdk(other)).as("read from a pom").isTrue();
+        assertThat(arm64.processor()).as("by its file's name").isEqualTo(Processor.ARM64);
+        assertThat(arm64.download().version()).isEqualTo(x64.download().version());
+        assertThat(arm64.isForTheOtherProcessor(x64)).as("one JDK").isTrue();
+        assertThat(x64.isForTheOtherProcessor(x64)).as("two of one processor are not").isFalse();
+        assertThat(
+                        JdkPin.of(
+                                        other.replace("21.0.4_7", "21.0.5_1")
+                                                .replace("25i6", "25i7"),
+                                        DIGEST)
+                                .isForTheOtherProcessor(x64))
+                .as("nor is another release")
+                .isFalse();
+    }
+
     @Test
     void anArchiveOfAnotherHostIsRefused() {
         assertThatThrownBy(

@@ -70,6 +70,8 @@ final class JdkPins {
                                 pin.vendor()
                                         + " "
                                         + pin.download().version()
+                                        + " for "
+                                        + pin.processor().shown()
                                         + ", the JDK the properties "
                                         + name
                                         + " and its digest pin"));
