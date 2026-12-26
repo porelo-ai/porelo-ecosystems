@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.Answers;
-import org.fuin.porelo.ecosystem.shared.ToolDownload;
+import org.fuin.porelo.ecosystem.shared.ToolArchives;
 import org.fuin.porelo.ecosystem.shared.ToolLines;
 import org.fuin.porelo.ecosystem.shared.ToolUnavailable;
 import org.fuin.porelo.ecosystem.shared.VendorFetch;
@@ -34,7 +34,7 @@ final class ToolResolver {
 
     private List<Finding> python(Finding asked) {
         try {
-            ToolDownload python = pythons.python(VersionRange.of(asked.value()));
+            ToolArchives python = pythons.python(VersionRange.of(asked.value()));
             return installed(
                     asked, "Python", python, "run.1-python", ToolLines.install("python", python));
         } catch (ToolUnavailable e) {
@@ -44,7 +44,7 @@ final class ToolResolver {
 
     private List<Finding> uv(Finding asked) {
         try {
-            ToolDownload uv = uvs.uv(asked.value());
+            ToolArchives uv = uvs.uv(asked.value());
             // Its archive holds no bin folder.
             String line = ToolLines.install("uv", uv, List.of("uv", "uvx"));
             return installed(asked, "uv", uv, "run.2-uv", line);
@@ -54,8 +54,8 @@ final class ToolResolver {
     }
 
     private static List<Finding> installed(
-            Finding asked, String name, ToolDownload tool, String key, String line) {
-        String note = asked.note() + "; " + name + " " + tool.version();
+            Finding asked, String name, ToolArchives tool, String key, String line) {
+        String note = asked.note() + "; " + tool.said(name + " %s");
         return List.of(
                 Answers.line(asked, asked.key(), tool.version(), note),
                 Answers.line(asked, key, line, note));

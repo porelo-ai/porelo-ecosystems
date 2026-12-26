@@ -1,0 +1,2 @@
+title: The image lines for Python and uv name the archives for x86-64 and for arm64, each with its digest, and take the one of the machine the image is built on.
+type: changed
