@@ -20,7 +20,7 @@ downloads from. The [documentation](doc/index.md) tells more.
 
 ## How to install it
 
-Each adapter comes from the same package repositories as Porelo, as `porelo-ecosystem-` and its name, for x86-64 Linux:
+Each adapter comes from the same package repositories as Porelo, as `porelo-ecosystem-` and its name, for x86-64 and arm64 Linux:
 
 ```
 sudo apt install porelo-ecosystem-maven     # Debian, Ubuntu
