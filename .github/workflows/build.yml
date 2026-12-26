@@ -194,7 +194,7 @@ jobs:
                 || (needs.arm64.result == 'skipped' && github.server_url != 'https://github.com'))
         runs-on: ubuntu-24.04
         # The steps' own limits; a job cut off while it publishes leaves half of it there.
-        timeout-minutes: 200
+        timeout-minutes: 290
         env:
             ARCHITECTURES: ${{ github.server_url == 'https://github.com' && 'amd64 arm64' || 'amd64' }}
         steps:
@@ -218,6 +218,45 @@ jobs:
             - name: Every adapter's packages for each architecture
               run: bash .github/scripts/packages-complete.sh target/packages $ARCHITECTURES
 
+            - name: The pinned GraalVM
+              id: pinned-jdk
+              if: needs.build.outputs.publish == 'true'
+              uses: ./.github/actions/pinned-jdk
+
+            # The tools are fetched before the token is set, which only the two steps that write hold.
+            - name: The publishing tools
+              if: needs.build.outputs.publish == 'true'
+              run: ./mvnw -B -q -U -s settings.xml -N -Pci-tools dependency:build-classpath -Dmdep.outputFile=target/cp.txt
+
+            # A release is uploaded once, and one whose upload broke off is finished with the packages of its first run:
+            # what is published already is left as it is, and never replaced by other bytes. All are asked before any is
+            # sent, so one refused sends none of the others.
+            - name: What is left to upload
+              if: needs.build.outputs.publish == 'true'
+              # A host that is down ends the step after its 15 minutes, and one that comes and goes may take several of them.
+              # The step only reads, so it can be run again.
+              timeout-minutes: 95
+              env:
+                  JF_URL: ${{ vars.JF_URL }}
+                  CHANNEL: ${{ needs.build.outputs.channel }}
+              run: |
+                  set -euo pipefail
+                  art() { java -cp "$(cat target/cp.txt)" org.fuin.porelo.release.Main artifactory "$@"; }
+                  printf '%s\n' target/packages/*/*.deb target/packages/*/*.rpm > "$RUNNER_TEMP/all"
+                  if [ "$CHANNEL" = releases ]; then
+                      asked=()
+                      for p in target/packages/*/*.deb; do
+                          asked+=("$p" "porelo-dist-deb/pool/main/p/$(basename "${p%%_*}")/")
+                      done
+                      for p in target/packages/*/*.rpm; do asked+=("$p" "porelo-dist-rpm/$CHANNEL/"); done
+                      art left "${asked[@]}" > "$RUNNER_TEMP/left"
+                      # Nothing of it is published yet, so the releases index must not name it either.
+                      if cmp -s "$RUNNER_TEMP/all" "$RUNNER_TEMP/left"; then art unreleased target/packages/*/*.deb; fi
+                  else
+                      cp "$RUNNER_TEMP/all" "$RUNNER_TEMP/left"
+                  fi
+                  cat "$RUNNER_TEMP/left"
+
             # A .deb without its properties is stored and never indexed.
             - name: Publish the packages
               if: needs.build.outputs.publish == 'true'
@@ -238,26 +277,6 @@ jobs:
                   base="${JF_URL%/}/artifactory"
                   . .github/scripts/artifactory.sh
                   answer="$RUNNER_TEMP/artifactory-answer"
-                  # Asked of the store, not the index, which lags an upload. A published release is never replaced, and an
-                  # answer other than there or not there stops the release.
-                  absent() {
-                      local status
-                      ART_ATTEMPT=30 art_ask "$answer" -I "$base/$1"
-                      status="$(cat "$answer.status")"
-                      case "$status" in
-                          404) ;;
-                          *) echo "::error::$1 answered $status: it is published already, or that is unknown"; exit 1 ;;
-                      esac
-                  }
-                  # All are asked before any is sent, so one package published already sends none of the others.
-                  if [ "$CHANNEL" = releases ]; then
-                      for p in target/packages/*/*.deb; do
-                          absent "porelo-dist-deb/pool/main/p/$(basename "${p%%_*}")/$(basename "$p")"
-                      done
-                      for p in target/packages/*/*.rpm; do
-                          absent "porelo-dist-rpm/${CHANNEL}/$(basename "$p")"
-                      done
-                  fi
                   # Assigned first, so a checksum that cannot be computed stops here instead of sending an empty header,
                   # which curl drops. Only a 2xx is an upload: a redirect is not followed, so the token stays with
                   # this host.
@@ -274,14 +293,16 @@ jobs:
                           *) echo "::error::Artifactory answered $status to the upload of $(basename "$1"), not a 2xx: $(head -c 300 "$answer")"; exit 1 ;;
                       esac
                   }
-                  for arch in $ARCHITECTURES; do
-                      for p in "target/packages/$arch"/*.deb; do
-                          put "$p" "porelo-dist-deb/pool/main/p/$(basename "${p%%_*}")/" \
-                              "deb.distribution=${CHANNEL};deb.component=main;deb.architecture=$arch"
-                      done
-                      for p in "target/packages/$arch"/*.rpm; do
-                          put "$p" "porelo-dist-rpm/${CHANNEL}/"
-                      done
+                  mapfile -t left < "$RUNNER_TEMP/left"
+                  for p in "${left[@]}"; do
+                      case $p in
+                          *.deb)
+                              put "$p" "porelo-dist-deb/pool/main/p/$(basename "${p%%_*}")/" \
+                                  "deb.distribution=${CHANNEL};deb.component=main;deb.architecture=$(basename "$(dirname "$p")")"
+                              ;;
+                          *.rpm) put "$p" "porelo-dist-rpm/${CHANNEL}/" ;;
+                          *) echo "::error::$p is neither a .deb nor an .rpm"; exit 1 ;;
+                      esac
                   done
 
             # Uploaded is not installable: indexing is asynchronous and fails silently. Read anonymously, as an installer
@@ -338,16 +359,6 @@ jobs:
                   echo "::error::uploaded but not indexed after 100 reads:"
                   echo "$left"
                   exit 1
-
-            - name: The pinned GraalVM
-              id: pinned-jdk
-              if: needs.build.outputs.publish == 'true' && github.ref == 'refs/heads/main'
-              uses: ./.github/actions/pinned-jdk
-
-            # The tool is fetched before the token is set, and only the next step holds it.
-            - name: The tool that writes the second copies
-              if: needs.build.outputs.publish == 'true' && github.ref == 'refs/heads/main'
-              run: ./mvnw -B -q -s settings.xml -N -Pci-tools dependency:build-classpath -Dmdep.outputFile=target/cp.txt
 
             - name: The second copies of what is pinned
               timeout-minutes: 25

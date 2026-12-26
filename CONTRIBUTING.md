@@ -25,3 +25,13 @@ A change to documents only runs the tests that read documents:
     ./mvnw -B -U -s settings.xml -Pdocuments test
 
 An adapter is judged by real builds with [`corpus/`](corpus/), as [`AGENTS.md`](AGENTS.md) describes.
+
+## Finishing a release whose upload broke off
+
+A release's packages are uploaded one after the other. When that breaks off, choose *Re-run failed jobs* on the run's page
+on GitHub: it uploads the packages that are missing, with the bytes that run built.
+
+- **Never *Re-run all jobs* once a package is published**: it builds them anew with other bytes and is refused, since a
+  published package is never replaced, and the release can then no longer be finished.
+- **Soon**: it works only as long as GitHub lets the run be run again and keeps its artifacts.
+- **A version whose packages are all published** is refused.
