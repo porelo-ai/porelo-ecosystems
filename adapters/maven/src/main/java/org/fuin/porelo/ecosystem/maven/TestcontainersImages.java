@@ -24,6 +24,15 @@ final class TestcontainersImages {
         }
     }
 
+    /**
+     * What one source says.
+     *
+     * @param mayStart whether it may start a container: it names Testcontainers, or makes a {@code
+     *     <Name>Container} that may be built on it
+     * @param images each place it starts a container from, once
+     */
+    record Source(boolean mayStart, Set<Image> images) {}
+
     private static final Token END = new Token(Kind.END, "", 0);
     private static final Pattern IMAGE = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._/:@-]*");
     // What older containers take in place of an image, such as new KafkaContainer("5.4.3").
@@ -50,24 +59,28 @@ final class TestcontainersImages {
         this.tokens = tokens;
     }
 
-    /** Reads one source, each place once. */
-    static Set<Image> of(String source) {
+    /** Reads one source. */
+    static Source of(String source) {
         TestcontainersImages read = new TestcontainersImages(JavaTokens.of(source));
         read.readImports();
         if (read.usesTestcontainers) {
             read.readConstants();
             read.readPlaces();
         }
-        return Collections.unmodifiableSet(read.images);
+        return new Source(
+                read.usesTestcontainers || read.makesAContainer(),
+                Collections.unmodifiableSet(read.images));
     }
 
     private void readImports() {
         for (int i = 0; i < tokens.size(); i++) {
+            // In an import, or before a class named in full.
+            usesTestcontainers |=
+                    at(i).names("org") && at(i + 1).is(".") && at(i + 2).names("testcontainers");
             if (at(i).names("package") && ownPackage.isEmpty()) {
                 ownPackage = dotted(i + 1);
             } else if (at(i).names("import")) {
                 String imported = dotted(at(i + 1).names("static") ? i + 2 : i + 1);
-                usesTestcontainers |= imported.startsWith("org.testcontainers.");
                 imports.put(imported.substring(imported.lastIndexOf('.') + 1), imported);
             } else if (TYPES.contains(at(i).text()) && at(i + 1).kind() == Kind.NAME) {
                 ownTypes.add(at(i + 1).text());
@@ -124,16 +137,40 @@ final class TestcontainersImages {
         }
     }
 
-    private void readNew(int type) {
+    private boolean makesAContainer() {
+        for (int i = 0; i < tokens.size(); i++) {
+            if (at(i).names("new") && isContainer(typeName(i + 1))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isContainer(int name) {
+        String simple = at(name).text();
+        return simple.endsWith("Container") && at(arguments(name)).is("(") && !isAnother(simple);
+    }
+
+    // The last part of a type's name, which may stand with its package.
+    private int typeName(int type) {
         int name = type;
         while (at(name + 1).is(".")) {
             name += 2;
         }
-        int open = at(name + 1).is("<") ? afterGenerics(name + 1) : name + 1;
-        String simple = at(name).text();
-        if (!simple.endsWith("Container") || !at(open).is("(") || isAnother(simple)) {
+        return name;
+    }
+
+    private int arguments(int name) {
+        return at(name + 1).is("<") ? afterGenerics(name + 1) : name + 1;
+    }
+
+    private void readNew(int type) {
+        int name = typeName(type);
+        if (!isContainer(name)) {
             return;
         }
+        int open = arguments(name);
+        String simple = at(name).text();
         images.add(
                 simple.endsWith("ComposeContainer")
                         ? new Image("", at(type).line())

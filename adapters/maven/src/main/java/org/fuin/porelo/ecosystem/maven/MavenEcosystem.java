@@ -153,6 +153,7 @@ public final class MavenEcosystem implements Ecosystem {
             throw new EcosystemRefused(
                     EcosystemRefused.Reason.UNREADABLE, String.valueOf(e.getMessage()));
         }
+        containers.readBroughtIn();
         List<Finding> findings = new ArrayList<>(needs.findings(answer.firstUnread()));
         answer.hosts().forEach(host -> findings.addAll(ofHost(host)));
         findings.addAll(ToolRepository.of(answer.hosts()));

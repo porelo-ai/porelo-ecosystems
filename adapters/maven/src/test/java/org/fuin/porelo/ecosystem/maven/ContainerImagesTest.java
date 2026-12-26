@@ -6,7 +6,6 @@ import static org.fuin.porelo.ecosystem.maven.Fixture.project;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -477,25 +476,6 @@ class ContainerImagesTest extends DetectionCase {
                 .containsExactlyInAnyOrder(
                         "container.a:1=a:1 m/src/test/java/A.java:2",
                         "container unknown pom.xml:7");
-    }
-
-    private List<String> containers() {
-        return detect().findings().stream()
-                .filter(x -> x.key().equals("container") || x.key().startsWith("container."))
-                .peek(
-                        x ->
-                                assertThat(x.part())
-                                        .as("where Porelo looks for it")
-                                        .isEqualTo(Finding.Part.TOOLS))
-                .map(
-                        x ->
-                                x.key()
-                                        + (x.unknown() ? " unknown" : "=" + x.value())
-                                        + " "
-                                        + x.file()
-                                        + ":"
-                                        + x.line())
-                .toList();
     }
 
     private void test(String relative, String source) throws IOException {
