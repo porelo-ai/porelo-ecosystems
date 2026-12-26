@@ -44,6 +44,9 @@ final class ContainerUse {
     // Neither a property left open nor a placeholder the plugin fills in, such as %v.
     private static final Pattern IMAGE = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._/:@-]*");
     private static final int MOST_SOURCES = 5000;
+    private static final String NONE_FOUND =
+            "Testcontainers starts containers, and no image of one was found in the module's test"
+                    + " sources";
 
     private final List<Unplaced> unplaced = new ArrayList<>();
     private final Set<String> seen = new HashSet<>();
@@ -54,6 +57,10 @@ final class ContainerUse {
     // Dependencies of modules without a test source, though a module sharing one may have some.
     private final Map<Place, String> open = new LinkedHashMap<>();
     private final Set<Place> answered = new HashSet<>();
+
+    private final BuildModules modules = new BuildModules();
+    // Those whose own pom does not name Testcontainers.
+    private final Map<Model, Places> others = new LinkedHashMap<>();
 
     /** Takes in one pom's effective model, whose inherited parts stand in their own pom. */
     void read(Model model, Places places) {
@@ -66,8 +73,11 @@ final class ContainerUse {
                 add(place, "this build uses Testcontainers, whose tests start containers");
             }
         }
-        if (!dependencies.isEmpty()) {
-            readSources(model, ownFirst(model, dependencies, places), places);
+        modules.add(model);
+        if (dependencies.isEmpty()) {
+            others.put(model, places);
+        } else {
+            readOwn(model, ownFirst(model, dependencies, places), places);
         }
         for (Plugin plugin : PluginSettings.used(model)) {
             if (plugin.getKey().equals(DOCKER)) {
@@ -78,6 +88,44 @@ final class ContainerUse {
                 add(place, starts(plugin));
                 findings.add(unknown(place, starts(plugin) + "; the images it needs are not read"));
             }
+        }
+    }
+
+    /** Reads the modules another one brings Testcontainers into, once every pom is taken in. */
+    void readBroughtIn() {
+        others.forEach(
+                (model, places) -> {
+                    List<Place> by =
+                            modules.bringing(model, TESTCONTAINERS).stream()
+                                    .map(dependency -> places.of(dependency.getLocation("")))
+                                    .toList();
+                    if (!by.isEmpty()) {
+                        readBroughtIn(model, by, places);
+                    }
+                });
+    }
+
+    private void readBroughtIn(Model model, List<Place> by, Places places) {
+        Sources read = readSources(model, places);
+        if (read.mayStart() && !read.named()) {
+            // At this module, since a parent's line would not say which one it is.
+            Place pom =
+                    model.getPomFile() == null
+                            ? by.get(0)
+                            : places.of(model.getPomFile().toPath(), 0);
+            Place place = ownFirst(model, by, places);
+            findings.add(unknown(place.file().equals(pom.file()) ? place : pom, NONE_FOUND));
+        }
+    }
+
+    private void readOwn(Model model, Place dependency, Places places) {
+        Sources read = readSources(model, places);
+        if (read.named()) {
+            answered.add(dependency);
+        } else if (read.any()) {
+            findings.add(unknown(dependency, NONE_FOUND));
+        } else {
+            open.put(dependency, NONE_FOUND);
         }
     }
 
@@ -131,11 +179,12 @@ final class ContainerUse {
         return dependencies.get(0);
     }
 
-    private void readSources(Model model, Place dependency, Places places) {
-        String why =
-                "Testcontainers starts containers, and no image of one was found in the module's"
-                        + " test sources";
+    // Whether there are any, one may start a container, and one names a place to start from.
+    private record Sources(boolean any, boolean mayStart, boolean named) {}
+
+    private Sources readSources(Model model, Places places) {
         List<Path> sources = sources(model, places);
+        boolean mayStart = false;
         boolean named = false;
         for (Path source : sources) {
             Optional<String> text = BoundedFile.text(source, BoundedFile.BY_HAND);
@@ -146,7 +195,9 @@ final class ContainerUse {
                                 + " names are not in this answer");
                 continue;
             }
-            for (TestcontainersImages.Image image : TestcontainersImages.of(text.get())) {
+            TestcontainersImages.Source read = TestcontainersImages.of(text.get());
+            mayStart |= read.mayStart();
+            for (TestcontainersImages.Image image : read.images()) {
                 named = true;
                 Place place = places.of(source, image.line());
                 findings.add(
@@ -158,13 +209,7 @@ final class ContainerUse {
                                 : image(place, image.name(), "Testcontainers starts it"));
             }
         }
-        if (named) {
-            answered.add(dependency);
-        } else if (sources.isEmpty()) {
-            open.put(dependency, why);
-        } else {
-            findings.add(unknown(dependency, why));
-        }
+        return new Sources(!sources.isEmpty(), mayStart, named);
     }
 
     private List<Path> sources(Model model, Places places) {

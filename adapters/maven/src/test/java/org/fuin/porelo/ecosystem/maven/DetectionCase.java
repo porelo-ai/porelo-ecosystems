@@ -34,6 +34,26 @@ abstract class DetectionCase {
         return found.get(0);
     }
 
+    /** Each container image found, or its being unknown, with its place. */
+    List<String> containers() {
+        return detect().findings().stream()
+                .filter(x -> x.key().equals("container") || x.key().startsWith("container."))
+                .peek(
+                        x ->
+                                assertThat(x.part())
+                                        .as("where Porelo looks for it")
+                                        .isEqualTo(Finding.Part.TOOLS))
+                .map(
+                        x ->
+                                x.key()
+                                        + (x.unknown() ? " unknown" : "=" + x.value())
+                                        + " "
+                                        + x.file()
+                                        + ":"
+                                        + x.line())
+                .toList();
+    }
+
     static String plugin(String group, String artifact, String body) {
         return """
                   <build><plugins><plugin>
