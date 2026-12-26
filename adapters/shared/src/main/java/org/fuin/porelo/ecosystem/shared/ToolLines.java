@@ -1,5 +1,6 @@
 package org.fuin.porelo.ecosystem.shared;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -27,8 +28,17 @@ public final class ToolLines {
             this.unpackedBy = unpackedBy;
         }
 
-        static Form of(ToolDownload tool) {
-            String url = tool.url().toLowerCase(Locale.ROOT);
+        // One line unpacks whichever archive was fetched.
+        static Form of(ToolSource tool) {
+            List<Form> forms = tool.downloads().stream().map(Form::byName).distinct().toList();
+            if (forms.size() > 1) {
+                throw new ToolUnavailable("its archives are not packed alike");
+            }
+            return forms.getFirst();
+        }
+
+        private static Form byName(ToolDownload archive) {
+            String url = archive.url().toLowerCase(Locale.ROOT);
             return url.endsWith(".zip") ? ZIP : url.endsWith(".tar.xz") ? TAR_XZ : TAR_GZ;
         }
     }
@@ -41,7 +51,7 @@ public final class ToolLines {
      * @param tool its archive
      * @return the package, or empty for what every image unpacks
      */
-    public static Optional<String> unpackedBy(ToolDownload tool) {
+    public static Optional<String> unpackedBy(ToolSource tool) {
         return Optional.of(Form.of(tool).unpackedBy).filter(name -> !name.isEmpty());
     }
 
@@ -53,7 +63,7 @@ public final class ToolLines {
      * @return the image line
      * @throws IllegalArgumentException when the name is no plain folder name
      */
-    public static String unpack(String folder, ToolDownload tool) {
+    public static String unpack(String folder, ToolSource tool) {
         requireName(folder);
         Form form = Form.of(tool);
         String archive = "/tmp/" + folder + "." + form.ending;
@@ -76,15 +86,42 @@ public final class ToolLines {
     }
 
     /**
-     * What fetches a tool's file and checks it, to stand in a line that goes on with it.
+     * What fetches a tool's file and checks it, to stand in a line that goes on with it. Where a
+     * tool has one for each processor, the machine the image is built on takes its own, and one
+     * without any ends the build before anything is fetched.
      *
      * @param file where it goes
      * @param tool the file
      * @return the commands, ending in a semicolon
      */
-    public static String fetch(String file, ToolDownload tool) {
-        return "curl -fsSL -o %s '%s'; echo '%s  %s' | %s -c -;"
-                .formatted(file, tool.url(), tool.digest(), file, tool.checkCommand());
+    public static String fetch(String file, ToolSource tool) {
+        return switch (tool) {
+            case ToolDownload one ->
+                    "curl -fsSL -o %s '%s'; echo '%s  %s' | %s -c -;"
+                            .formatted(file, one.url(), one.digest(), file, one.checkCommand());
+            case ToolArchives each ->
+                    ("case \"$(uname -m)\" in %1$s"
+                                    + " *) echo \"no archive for the processor $(uname -m)\" >&2;"
+                                    + " exit 1 ;; esac;"
+                                    + " curl -fsSL -o %2$s \"$url\";"
+                                    + " echo \"$sum  %2$s\" | \"$check\" -c -;")
+                            .formatted(
+                                    Arrays.stream(Processor.values())
+                                            .map(one -> branch(one, each.of(one)))
+                                            .collect(Collectors.joining(" ")),
+                                    file);
+        };
+    }
+
+    private static String branch(Processor processor, ToolArchives.Archive archive) {
+        return processor.machine()
+                + switch (archive) {
+                    case ToolArchives.Found(ToolDownload tool) ->
+                            ") url='%s'; sum='%s'; check=%s ;;"
+                                    .formatted(tool.url(), tool.digest(), tool.checkCommand());
+                    case ToolArchives.Missing(String why) ->
+                            ") echo '%s' >&2; exit 1 ;;".formatted(why);
+                };
     }
 
     /**
@@ -95,7 +132,7 @@ public final class ToolLines {
      * @return the image line
      * @throws IllegalArgumentException when the name is no plain folder name
      */
-    public static String install(String name, ToolDownload tool) {
+    public static String install(String name, ToolSource tool) {
         return unpack(name, tool) + " " + linked(name);
     }
 
@@ -109,7 +146,7 @@ public final class ToolLines {
      * @return the image line
      * @throws IllegalArgumentException when a name is no plain one, or no program is named
      */
-    public static String install(String name, ToolDownload tool, List<String> programs) {
+    public static String install(String name, ToolSource tool, List<String> programs) {
         if (programs.isEmpty()
                 || !programs.stream().allMatch(one -> PROGRAM.matcher(one).matches())) {
             throw new IllegalArgumentException("no plain programs of a tool: " + programs);
@@ -174,7 +211,7 @@ public final class ToolLines {
      * @return the image line
      * @throws IllegalArgumentException when the name is no plain program name
      */
-    public static String installProgram(String name, ToolDownload tool) {
+    public static String installProgram(String name, ToolSource tool) {
         requireName(name);
         String file = "/tmp/" + name;
         return "RUN set -eu; "

@@ -61,7 +61,7 @@ public final class JdkLines {
      * @param note what the person reads beside it
      * @return the finding
      */
-    public static Finding unpacked(Finding at, String folder, ToolDownload jdk, String note) {
+    public static Finding unpacked(Finding at, String folder, ToolSource jdk, String note) {
         return Answers.line(at, LINE + folder, ToolLines.unpack(folder, jdk), note);
     }
 

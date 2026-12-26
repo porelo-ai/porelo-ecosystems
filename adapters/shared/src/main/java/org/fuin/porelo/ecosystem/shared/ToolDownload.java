@@ -1,6 +1,7 @@
 package org.fuin.porelo.ecosystem.shared;
 
 import java.net.URI;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -15,7 +16,8 @@ import java.util.regex.Pattern;
  * @param hosts The hosts it may come from, as the adapter knows its vendor, each with its port when
  *     that is not the default.
  */
-public record ToolDownload(String version, String url, String digest, Set<String> hosts) {
+public record ToolDownload(String version, String url, String digest, Set<String> hosts)
+        implements ToolSource {
     private static final Pattern VERSION = Pattern.compile("[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}");
     private static final Pattern URL = Pattern.compile("[0-9A-Za-z.~%/+:_-]{1,300}");
     private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}|[0-9a-f]{128}");
@@ -32,6 +34,11 @@ public record ToolDownload(String version, String url, String digest, Set<String
             throw new ToolUnavailable("a digest that is no hex digest");
         }
         hosts = Set.copyOf(hosts);
+    }
+
+    @Override
+    public List<ToolDownload> downloads() {
+        return List.of(this);
     }
 
     /**

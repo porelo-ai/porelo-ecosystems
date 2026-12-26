@@ -3,8 +3,11 @@ package org.fuin.porelo.ecosystem.shared;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -126,5 +129,102 @@ class ToolLinesTest {
                 .as("unpacked aside, moved with hidden files, and cleaned up")
                 .contains("unzip -q /tmp/dart.zip -d /tmp/dart; cp -a /tmp/dart/*/. /opt/dart/;")
                 .endsWith("rm -r /tmp/dart.zip /tmp/dart;");
+    }
+
+    private static final ToolArchives PAIR =
+            new ToolArchives(
+                    found("https://github.com/x64.tgz", "a"),
+                    found("https://github.com/arm64.tgz", "b"));
+
+    private static ToolArchives.Archive found(String url, String digit) {
+        return new ToolArchives.Found(
+                new ToolDownload("21", url, digit.repeat(64), Set.of("github.com")));
+    }
+
+    private record Ran(int exit, String said) {}
+
+    // Every command is a stand-in and the path holds none, so the line touches nothing.
+    private static Ran ranOn(String machine, String line) throws IOException, InterruptedException {
+        String standIns =
+                """
+                PATH=/none
+                uname() { echo %s; }
+                curl() { echo "fetched $4"; }
+                sha256sum() { read -r asked; echo "checked by $* $asked"; }
+                mkdir() { :; }
+                tar() { echo unpacked; }
+                rm() { :; }
+                ln() { :; }
+                """
+                        .formatted(machine);
+        Process shell =
+                new ProcessBuilder(
+                                "/bin/sh",
+                                "-c",
+                                standIns + line.replaceFirst("^RUN ", "").replace("/bin/*", "/bin"))
+                        .redirectErrorStream(true)
+                        .start();
+        shell.getOutputStream().close();
+        String said =
+                new String(shell.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
+        assertThat(shell.waitFor(10, TimeUnit.SECONDS)).as("the line ends").isTrue();
+        return new Ran(shell.exitValue(), said);
+    }
+
+    /** Harm prevented: a machine installs the other processor's tool, which does not start. */
+    @ParameterizedTest
+    @CsvSource({"x86_64, x64, a", "aarch64, arm64, b"})
+    void theMachineTheImageIsBuiltOnTakesItsOwnArchive(String machine, String archive, String digit)
+            throws IOException, InterruptedException {
+        Ran ran = ranOn(machine, ToolLines.install("java", PAIR));
+
+        assertThat(ran.said().lines())
+                .as("its address, checked against its own digest, and only then unpacked")
+                .containsExactly(
+                        "fetched https://github.com/" + archive + ".tgz",
+                        "checked by -c - " + digit.repeat(64) + "  /tmp/java.tgz",
+                        "unpacked");
+        assertThat(ran.exit()).as("the build goes on").isZero();
+    }
+
+    @Test
+    void aProcessorNoArchiveIsForEndsTheBuildByItsName() throws IOException, InterruptedException {
+        Ran ran = ranOn("riscv64", ToolLines.install("java", PAIR));
+
+        assertThat(ran.said())
+                .as("nothing fetched")
+                .isEqualTo("no archive for the processor riscv64");
+        assertThat(ran.exit()).as("the build ends").isNotZero();
+    }
+
+    /** Harm prevented: an image without the tool, or a reason that runs as a command. */
+    @Test
+    void aProcessorWithoutAnArchiveEndsTheBuildWithTheReason()
+            throws IOException, InterruptedException {
+        ToolArchives x64Alone =
+                new ToolArchives(
+                        PAIR.x64(), new ToolArchives.Missing("none is named'; echo marker; '"));
+
+        assertThat(ranOn("aarch64", ToolLines.install("java", x64Alone)))
+                .as("said as text, and nothing fetched")
+                .isEqualTo(new Ran(1, "none is named?; echo marker; ?"));
+        assertThat(ranOn("x86_64", ToolLines.install("java", x64Alone)).exit())
+                .as("the other installs")
+                .isZero();
+        assertThat(x64Alone.uneven()).as("the person is told").isTrue();
+        assertThat(x64Alone.said("Java %s"))
+                .as("before confirming")
+                .isEqualTo(
+                        "Java 21; on arm64 the image build ends: none is named?; echo marker; ?");
+    }
+
+    @Test
+    void archivesPackedDifferentlyShareNoLine() {
+        ToolArchives mixed =
+                new ToolArchives(PAIR.x64(), found("https://github.com/arm64.zip", "b"));
+
+        assertThatThrownBy(() -> ToolLines.unpack("java", mixed))
+                .as("one command unpacks both")
+                .isInstanceOf(ToolUnavailable.class);
     }
 }
