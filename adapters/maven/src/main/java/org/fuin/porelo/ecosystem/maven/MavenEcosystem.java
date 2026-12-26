@@ -156,6 +156,7 @@ public final class MavenEcosystem implements Ecosystem {
         List<Finding> findings = new ArrayList<>(needs.findings(answer.firstUnread()));
         answer.hosts().forEach(host -> findings.addAll(ofHost(host)));
         findings.addAll(ToolRepository.of(answer.hosts()));
+        findings.addAll(containers.findings());
         answer.unknowns().forEach(unknown -> findings.add(ofUnknown(unknown)));
         Path checkout = directory.toAbsolutePath();
         OwnSettings.Answer own = OwnSettings.of(checkout, MavenOptions.read(checkout));

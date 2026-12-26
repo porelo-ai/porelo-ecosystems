@@ -1,2 +1,2 @@
-title: The Maven adapter warns of a build that starts containers, which a task does not support, by Testcontainers or a Docker or Kubernetes plugin, and no longer proposes the `docker` package.
-type: changed
+title: The Maven adapter names each container image a build starts, with its file and line, from the `docker-maven-plugin` in the pom and from Testcontainers in the Java tests, and says where it cannot read one.
+type: added

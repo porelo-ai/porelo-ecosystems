@@ -58,6 +58,10 @@ Maven repository, and the person's Maven settings. It answers:
 - the credentials of the person's settings for those repositories, offered to store; a settings file in the checkout
   is never offered from, since only the person's own and the machine's settings are theirs to lend;
 - the memory the build is given;
+- the container images the build starts: those the `docker-maven-plugin` is configured with, and those a module's Java
+  tests start with Testcontainers, where the image stands as a text or a constant of the same file. Any other image in
+  `DockerImageName.parse(…)` or `new …Container(…)` there is named as unknown at its line. Other places are not read,
+  such as main sources, a subclass's `super(…)`, Kotlin and Groovy tests, compose files and `jdbc:tc:` addresses;
 - for a task, the Maven settings that reach those repositories through Porelo's broker.
 
 A Maven extension, a profile turned on only from the command line and a value set outside any file are named as
