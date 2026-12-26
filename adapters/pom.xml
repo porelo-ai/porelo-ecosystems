@@ -24,7 +24,7 @@
          files under src/deb, and names the plugins below by key alone: only managed here, so this module, shared and an
          adapter without code build none of it. -->
     <properties>
-        <porelo-ecosystem-api.version>0.5.1-SNAPSHOT</porelo-ecosystem-api.version>
+        <porelo-ecosystem-api.version>0.5.2-SNAPSHOT</porelo-ecosystem-api.version>
         <porelo-forge-http.version>0.1.0-SNAPSHOT</porelo-forge-http.version>
         <porelo-telemetry.version>0.1.0-SNAPSHOT</porelo-telemetry.version>
         <porelo-contracts.version>0.1.0-SNAPSHOT</porelo-contracts.version>
