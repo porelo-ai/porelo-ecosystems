@@ -207,15 +207,38 @@ for stage in skip-tests tests; do
         say "RESULT: the resolver's log could not be read"
         exit 1
     }
-    porelo task logs "$CONTAINER" events.jsonl >"$RUN/events.jsonl" 2>/dev/null || true
+    porelo task logs "$CONTAINER" events.jsonl >"$RUN/events.jsonl" 2>"$RUN/events.err" || {
+        cat "$RUN/events.err" | tee -a "$RUN/summary.txt"
+        say "RESULT: the firewall's log could not be read"
+        exit 1
+    }
     [ "$RC" = 0 ] || break
 done
-# One line for each question; without one the report would read as if nothing had been asked or refused.
+# Every line has its log's form, and the start's own check leaves some in both; the report would miss or miscount any other.
 QUESTION='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z [A-Z0-9]+ [^ ]+ (allowed|refused)$'
-grep -qE "$QUESTION" "$RUN/resolver.log" || {
-    say "RESULT: the resolver's log could not be read: no line has the form '<UTC time> <type> <name> allowed|refused'"
+python3 - "$RUN" "$QUESTION" >"$RUN/unread.txt" <<'PY'
+import json, os, re, sys
+def stopped(line):
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return False
+    return isinstance(event, dict) and "destination" in event
+forms = {"resolver.log": lambda line: re.search(sys.argv[2], line), "events.jsonl": stopped}
+for name, fits in forms.items():
+    text = open(os.path.join(sys.argv[1], name), errors="replace").read()
+    lines = text.removesuffix("\n").split("\n") if text else []
+    others = [line for line in lines if not fits(line)]
+    if not lines:
+        print("RESULT: %s could not be read whole: it is empty" % name)
+    elif others:
+        print("RESULT: %s could not be read whole: %d of %d lines do not fit, the first: %s"
+              % (name, len(others), len(lines), ascii(others[0][:200])))
+PY
+if [ -s "$RUN/unread.txt" ]; then
+    while IFS= read -r line; do say "$line"; done <"$RUN/unread.txt"
     exit 1
-}
+fi
 python3 - "$RUN" "$DOWNLOADED" "$QUESTION" >>"$RUN/hosts.txt" <<'PY'
 import glob, os, re, sys
 run = sys.argv[1]
