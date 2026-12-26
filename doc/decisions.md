@@ -90,6 +90,7 @@ What stays out of the answer, each named here because no fixture shows it:
 
 - **Flutter brings its own Dart,** so one SDK serves the whole workspace: Flutter as soon as one package needs it, otherwise Dart alone, whose archive is a small part of Flutter's.
 - **The newest stable release every package allows is taken,** with the version and the SHA-256 of the vendor's own index of releases.
+- **Flutter is missing on arm64:** its vendor publishes no Linux archive for that processor, so the image build ends there and says so, and nothing is named in its place. Dart alone has both.
 - **The Android SDK is named and not installed,** since its license is the person's to accept.
 
 ## The Gradle answer is read from the scripts' text

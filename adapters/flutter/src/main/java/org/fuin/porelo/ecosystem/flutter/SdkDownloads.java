@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.fuin.porelo.ecosystem.shared.JsonNode;
+import org.fuin.porelo.ecosystem.shared.ToolArchives;
 import org.fuin.porelo.ecosystem.shared.ToolDownload;
 import org.fuin.porelo.ecosystem.shared.ToolUnavailable;
 import org.fuin.porelo.ecosystem.shared.VendorFetch;
@@ -19,7 +20,9 @@ final class SdkDownloads {
     private static final Set<String> HOSTS = Set.of(HOST);
     private static final String FLUTTER = "https://" + HOST + "/flutter_infra_release/releases/";
     private static final String DART = "https://" + HOST + "/dart-archive/channels/stable/release/";
-    private static final String DART_ARCHIVE = "/sdk/dartsdk-linux-x64-release.zip";
+    private static final String DART_ARCHIVE = "/sdk/dartsdk-linux-%s-release.zip";
+    private static final ToolArchives.Missing NO_FLUTTER_FOR_ARM64 =
+            new ToolArchives.Missing("Flutter publishes no Linux archive for arm64");
     private static final URI FLUTTER_RELEASES = URI.create(FLUTTER + "releases_linux.json");
     private static final URI DART_RELEASES =
             URI.create(
@@ -54,7 +57,7 @@ final class SdkDownloads {
      *
      * @throws ToolUnavailable when there is none, or the vendor does not say
      */
-    ToolDownload flutter(SdkRange flutter, SdkRange dart) {
+    ToolArchives flutter(SdkRange flutter, SdkRange dart) {
         Release newest =
                 items(VendorJson.parse(fetch, FLUTTER_INDEX, FLUTTER_RELEASES), "releases")
                         .filter(SdkDownloads::isStableForX64)
@@ -68,11 +71,14 @@ final class SdkDownloads {
                         .max(Comparator.comparing(Release::version))
                         .orElseThrow(
                                 () -> new ToolUnavailable("no stable Flutter release meets it"));
-        return new ToolDownload(
-                newest.version().toString(),
-                FLUTTER + VendorJson.text(newest.content(), "archive"),
-                VendorJson.text(newest.content(), "sha256"),
-                HOSTS);
+        return new ToolArchives(
+                new ToolArchives.Found(
+                        new ToolDownload(
+                                newest.version().toString(),
+                                FLUTTER + VendorJson.text(newest.content(), "archive"),
+                                VendorJson.text(newest.content(), "sha256"),
+                                HOSTS)),
+                NO_FLUTTER_FOR_ARM64);
     }
 
     /**
@@ -80,7 +86,7 @@ final class SdkDownloads {
      *
      * @throws ToolUnavailable when there is none, or the vendor does not say
      */
-    ToolDownload dart(SdkRange range) {
+    ToolArchives dart(SdkRange range) {
         JsonNode index = VendorJson.parse(fetch, DART_INDEX, DART_RELEASES);
         if (index.at("nextPageToken").isPresent()) {
             // Its order is not the versions', so the newest may stand on a page not asked for.
@@ -92,9 +98,28 @@ final class SdkDownloads {
                         .filter(range::allows)
                         .max(Comparator.naturalOrder())
                         .orElseThrow(() -> new ToolUnavailable("no stable Dart release meets it"));
-        String url = DART + newest + DART_ARCHIVE;
-        String digests = fetch.answer(DART_DIGEST, URI.create(url + ".sha256sum"));
-        return new ToolDownload(newest.toString(), url, digests.strip().split("\\s+", 2)[0], HOSTS);
+        String x64 = DART + newest + DART_ARCHIVE.formatted("x64");
+        String arm64 = DART + newest + DART_ARCHIVE.formatted("arm64");
+        return new ToolArchives(
+                dart(newest, x64, fetch.answer(DART_DIGEST, digestOf(x64))),
+                fetch.answerIfThere(DART_DIGEST, digestOf(arm64))
+                        .map(digests -> dart(newest, arm64, digests))
+                        .orElseGet(
+                                () ->
+                                        new ToolArchives.Missing(
+                                                "Dart "
+                                                        + newest
+                                                        + " has no Linux archive for arm64")));
+    }
+
+    private static URI digestOf(String archive) {
+        return URI.create(archive + ".sha256sum");
+    }
+
+    private static ToolArchives.Archive dart(SdkVersion version, String url, String digests) {
+        return new ToolArchives.Found(
+                new ToolDownload(
+                        version.toString(), url, digests.strip().split("\\s+", 2)[0], HOSTS));
     }
 
     // Each release has a folder named by its version; the oldest ones are named by a revision.

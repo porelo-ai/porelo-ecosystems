@@ -5,8 +5,9 @@ import java.util.List;
 import java.util.Optional;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.Answers;
-import org.fuin.porelo.ecosystem.shared.ToolDownload;
+import org.fuin.porelo.ecosystem.shared.ToolArchives;
 import org.fuin.porelo.ecosystem.shared.ToolLines;
+import org.fuin.porelo.ecosystem.shared.ToolSource;
 import org.fuin.porelo.ecosystem.shared.ToolUnavailable;
 import org.fuin.porelo.ecosystem.shared.VendorFetch;
 
@@ -43,13 +44,13 @@ final class SdkResolver {
     private List<Finding> withFlutter(
             List<Finding> findings, Finding flutter, Optional<Finding> dart) {
         SdkRange dartRange = dart.map(SdkResolver::range).orElse(SdkRange.ANY);
-        ToolDownload sdk = downloads.flutter(range(flutter), dartRange);
+        ToolArchives sdk = downloads.flutter(range(flutter), dartRange);
         String what = "Flutter " + sdk.version();
-        List<Finding> all = chosen(findings, flutter, what);
+        List<Finding> all = chosen(findings, flutter, sdk, what);
         unpackedBy(sdk, flutter, what).ifPresent(all::add);
         all.add(aPackage(flutter, "unzip", "for what the Flutter tool downloads itself"));
         String line = ToolLines.install("flutter", sdk, FLUTTER_PROGRAMS);
-        all.add(Answers.line(flutter, "run.2-flutter", line, what));
+        all.add(Answers.line(flutter, "run.2-flutter", line, sdk.said(what)));
         all.add(
                 Answers.line(
                         flutter,
@@ -60,25 +61,26 @@ final class SdkResolver {
     }
 
     private List<Finding> withDart(List<Finding> findings, Finding dart) {
-        ToolDownload sdk = downloads.dart(range(dart));
+        ToolArchives sdk = downloads.dart(range(dart));
         String what = "Dart " + sdk.version();
-        List<Finding> all = chosen(findings, dart, what);
+        List<Finding> all = chosen(findings, dart, sdk, what);
         unpackedBy(sdk, dart, what).ifPresent(all::add);
         String line = ToolLines.install("dart", sdk, DART_PROGRAMS);
-        all.add(Answers.line(dart, "run.2-dart", line, what));
+        all.add(Answers.line(dart, "run.2-dart", line, sdk.said(what)));
         return all;
     }
 
     // The prompt shows a tool's note but no image line's, so the choice is said at the tool.
-    private static List<Finding> chosen(List<Finding> findings, Finding asked, String what) {
+    private static List<Finding> chosen(
+            List<Finding> findings, Finding asked, ToolArchives sdk, String what) {
         String note =
                 what
                         + " is installed"
                         + (range(asked).isExact() ? "" : ", the newest stable release that fits");
-        return replaced(findings, asked, noted(asked, note));
+        return replaced(findings, asked, noted(asked, sdk.said(note)));
     }
 
-    private static Optional<Finding> unpackedBy(ToolDownload sdk, Finding at, String what) {
+    private static Optional<Finding> unpackedBy(ToolSource sdk, Finding at, String what) {
         return ToolLines.unpackedBy(sdk).map(name -> aPackage(at, name, "to unpack " + what));
     }
 

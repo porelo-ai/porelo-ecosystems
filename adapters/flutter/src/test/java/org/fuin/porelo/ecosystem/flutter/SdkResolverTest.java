@@ -3,11 +3,16 @@ package org.fuin.porelo.ecosystem.flutter;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.net.http.HttpHeaders;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.Origin;
 import org.fuin.porelo.ecosystem.shared.Place;
+import org.fuin.porelo.ecosystem.shared.VendorRefused;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -48,6 +53,9 @@ class SdkResolverTest {
                             String address = uri.toString();
                             if (address.endsWith("releases_linux.json")) {
                                 return index;
+                            }
+                            if (address.endsWith("-arm64-release.zip.sha256sum")) {
+                                return "c".repeat(64) + " *dartsdk-linux-arm64-release.zip\n";
                             }
                             if (address.endsWith(".sha256sum")) {
                                 return "b".repeat(64) + " *dartsdk-linux-x64-release.zip\n";
@@ -108,6 +116,81 @@ class SdkResolverTest {
                 .as("that it was chosen, and which")
                 .contains("Dart 3.14.5", "newest stable release that fits");
         assertThat(line(all, "package.unzip")).as("what unpacks it").isEqualTo("unzip");
+    }
+
+    /** Harm prevented: one committed file serves half of a team, or checks the wrong digest. */
+    @Test
+    void dartsLineHoldsBothProcessorsArchivesOfOneVersion() {
+        List<Finding> all = resolve(INDEX, Answers.tool("dart.version", "^3.4.0", AT, "asked"));
+
+        assertThat(line(all, "run.2-dart"))
+                .as("each with the digest beside it")
+                .containsPattern(
+                        "x86_64\\) url='[^']*/3\\.14\\.5/sdk/dartsdk-linux-x64-release\\.zip'; sum='b{64}'")
+                .containsPattern(
+                        "aarch64\\) url='[^']*/3\\.14\\.5/sdk/dartsdk-linux-arm64-release\\.zip'; sum='c{64}'");
+    }
+
+    /**
+     * Harm prevented: a vendor's silence reads as an archive that does not exist, or the reverse.
+     */
+    @ParameterizedTest
+    @CsvSource({"404, false", "503, true", "0, true"})
+    void onlyAnAnswerThatThereIsNoFileMeansDartHasNoneForArm64(int status, boolean unknown) {
+        List<Finding> all =
+                new SdkResolver(
+                                (route, uri) -> {
+                                    String address = uri.toString();
+                                    if (address.contains("-arm64-") && status == 0) {
+                                        throw new IOException("offline");
+                                    }
+                                    if (address.contains("-arm64-")) {
+                                        throw VendorRefused.of(
+                                                "storage.googleapis.com",
+                                                status,
+                                                HttpHeaders.of(Map.of(), (name, value) -> true),
+                                                new byte[0],
+                                                Instant.EPOCH,
+                                                text -> false);
+                                    }
+                                    return address.endsWith(".sha256sum")
+                                            ? "b".repeat(64) + " *dartsdk-linux-x64-release.zip"
+                                            : DARTS;
+                                })
+                        .resolve(List.of(Answers.tool("dart.version", "^3.4.0", AT, "asked")));
+
+        assertThat(all.getFirst().unknown())
+                .as("status %s, 0 for no answer", status)
+                .isEqualTo(unknown);
+        assertThat(line(all, "run.2-dart").contains("Dart 3.14.5 has no Linux archive for arm64"))
+                .as("x86-64's line stands and says why arm64 has none")
+                .isEqualTo(!unknown);
+    }
+
+    /** Harm prevented: a person on arm64 confirms a file whose image never builds there. */
+    @Test
+    void flutterIsSaidToBeMissingOnArm64AndItsLineFetchesNothingThere()
+            throws IOException, InterruptedException {
+        List<Finding> all = resolve(INDEX, Answers.tool("flutter.version", "any", AT, "asked"));
+
+        assertThat(all.getFirst().note())
+                .as("read before confirming")
+                .contains("Flutter publishes no Linux archive for arm64");
+        // Every command is a stand-in and the path holds none, so the line touches nothing.
+        Process shell =
+                new ProcessBuilder(
+                                "/bin/sh",
+                                "-c",
+                                "PATH=/none; uname() { echo aarch64; }; mkdir() { :; };"
+                                        + " curl() { echo fetched; }; "
+                                        + line(all, "run.2-flutter").replaceFirst("^RUN ", ""))
+                        .redirectErrorStream(true)
+                        .start();
+        shell.getOutputStream().close();
+        assertThat(new String(shell.getInputStream().readAllBytes(), StandardCharsets.UTF_8))
+                .as("the reason, and nothing fetched")
+                .isEqualTo("Flutter publishes no Linux archive for arm64\n");
+        assertThat(shell.waitFor()).as("the build ends").isNotZero();
     }
 
     @Test

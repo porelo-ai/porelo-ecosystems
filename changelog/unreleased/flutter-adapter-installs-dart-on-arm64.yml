@@ -1,0 +1,2 @@
+title: The image line for Dart names the archives for x86-64 and for arm64, each with its digest, and takes the one of the machine the image is built on; for Flutter, which has no Linux archive for arm64, the draft says so and the image build ends there with the reason.
+type: changed

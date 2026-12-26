@@ -14,18 +14,21 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /** A vendor answered a request with another status than 200, kept with what it said. */
-final class VendorRefused extends IOException {
+public final class VendorRefused extends IOException {
     private static final long serialVersionUID = 1L;
 
+    static final int NOT_FOUND = 404;
     private static final int MOST_TEXT = 200;
     private static final Pattern SECONDS = Pattern.compile("\\d{1,9}");
     // Controls, format characters and line separators: the text goes into a draft a person reads.
     private static final Pattern UNSHOWN = Pattern.compile("[\\p{C}\\p{Z}]+");
 
+    private final int status;
     private final transient @Nullable Duration wait;
 
-    private VendorRefused(String message, @Nullable Duration wait) {
+    private VendorRefused(String message, int status, @Nullable Duration wait) {
         super(message);
+        this.status = status;
         this.wait = wait;
     }
 
@@ -38,8 +41,9 @@ final class VendorRefused extends IOException {
      * @param body its body, of any kind
      * @param now the time a wait is counted from
      * @param unsaid whether a text must not be repeated
+     * @return the refusal, its message saying who answered what
      */
-    static VendorRefused of(
+    public static VendorRefused of(
             String host,
             int status,
             HttpHeaders headers,
@@ -54,7 +58,13 @@ final class VendorRefused extends IOException {
                         + status
                         + (said.isEmpty() || unsaid.test(said) ? "" : ": " + said)
                         + (wait == null ? "" : "; asked to wait " + wait.toSeconds() + " s"),
+                status,
                 wait);
+    }
+
+    /** The status it answered with. */
+    int status() {
+        return status;
     }
 
     /** How long it asked to wait before it is asked again, if it did. */
