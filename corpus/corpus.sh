@@ -191,6 +191,19 @@ run_stage() {
     say "build $1${PAST_GAP:+ (past the known gap)}: $COMMAND: exit $RC after $(($(date +%s) - START)) s"
     grep -E 'ERROR|BUILD|not found|Tests run:.*Fail' "$RUN/build-$1.log" | tail -6 | cut -c1-170 | sed 's/^/  /' | tee -a "$RUN/summary.txt" || true
 }
+# One of the task's logs, without which the report would be wrong: save_log <name> <what it is>.
+save_log() {
+    porelo task logs "$CONTAINER" "$1" >"$RUN/$1" 2>"$RUN/unanswered.txt" || {
+        cat "$RUN/unanswered.txt" | tee -a "$RUN/summary.txt"
+        say "RESULT: $2 could not be read"
+        exit 1
+    }
+}
+# Porelo's own word for this file: anything in it means that the record of stopped connections may be incomplete.
+say_if_incomplete() {
+    [ ! -s "$RUN/reader.err" ] ||
+        say "the record of stopped connections may be incomplete: reader.err holds $(grep -c '' "$RUN/reader.err") line(s), the first: $(head -n 1 "$RUN/reader.err" | cut -c1-200)"
+}
 for stage in skip-tests tests; do
     run_stage "$stage"
     if [ "$RC" != 0 ] && [ "${#PAST_GAP[@]}" = 0 ]; then
@@ -202,16 +215,9 @@ for stage in skip-tests tests; do
             run_stage "$stage"
         fi
     fi
-    porelo task logs "$CONTAINER" resolver.log >"$RUN/resolver.log" 2>"$RUN/resolver.err" || {
-        cat "$RUN/resolver.err" | tee -a "$RUN/summary.txt"
-        say "RESULT: the resolver's log could not be read"
-        exit 1
-    }
-    porelo task logs "$CONTAINER" events.jsonl >"$RUN/events.jsonl" 2>"$RUN/events.err" || {
-        cat "$RUN/events.err" | tee -a "$RUN/summary.txt"
-        say "RESULT: the firewall's log could not be read"
-        exit 1
-    }
+    save_log resolver.log "the resolver's log"
+    save_log events.jsonl "the firewall's log"
+    save_log reader.err "what the firewall's recorder complained of"
     [ "$RC" = 0 ] || break
 done
 # Every line has its log's form, and the start's own check leaves some in both; the report would miss or miscount any other.
@@ -236,6 +242,7 @@ for name, fits in forms.items():
               % (name, len(others), len(lines), ascii(others[0][:200])))
 PY
 if [ -s "$RUN/unread.txt" ]; then
+    say_if_incomplete
     while IFS= read -r line; do say "$line"; done <"$RUN/unread.txt"
     exit 1
 fi
@@ -273,6 +280,7 @@ for d in domains:
     print("opened %s: %s" % (d, "downloaded from" if d in fetched else "resolved" if d.lower() in allowed else "unused"))
 PY
 tee -a "$RUN/summary.txt" <"$RUN/hosts.txt"
+say_if_incomplete
 # The reference runs no tests, so a stop in them is sorted against the reference by whoever reads this.
 if [ "$RC" != 0 ]; then
     say "RESULT: did not build${PAST_GAP:+, past the known gap}"
