@@ -1,0 +1,118 @@
+# The npm adapter
+
+It reads a project for Node and proposes the lines a task needs in `project.yml`, whether it is built with npm, pnpm,
+Yarn or nub. It runs no package manager and no script of the project.
+
+## What it reads
+
+| File | What for |
+|---|---|
+| `package.json` | Node, the package manager, the packages |
+| `.nvmrc`, `.node-version` | the Node a developer uses |
+| `.github/workflows/` | the Node the project tests with, from `actions/setup-node` |
+| `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock` | the package manager; the hosts packages come from |
+| `.npmrc`, `.yarnrc`, `.yarnrc.yml`, the project's and your own, `pnpm-workspace.yaml`, and the machine's `npmrc` | the registries |
+| `binding.gyp` | an addon that is compiled |
+
+## What it finds, and what that becomes
+
+| It finds | In `project.yml` |
+|---|---|
+| the Node version | `image.run`: lines that install Node |
+| the package manager | `image.run`: lines that install pnpm, Yarn, nub or another npm |
+| a package that compiles an addon | `image.run`: lines that install a compiler |
+| the hosts packages come from | `egress.domains` |
+| the registries set outside the project, by you or the machine, except with Yarn 2 or newer | `tool_repositories`; `extensions.npm.scopes` for the scopes each serves |
+
+In a repository without a project of its own the file is `porelo.yml`, with the same lines.
+
+## Examples
+
+Each example is a piece of a file and the lines of the answer it leads to; the whole answer may hold more. A test runs
+every example through the adapter.
+
+### The Node version
+
+In `package.json`:
+
+```json
+{
+  "name": "shop",
+  "engines": { "node": ">=22" }
+}
+```
+
+Answer:
+
+```text
+node.version = >=22 (package.json)
+```
+
+Porelo then proposes the newest Node with long-term support in that range, or the newest one where none has it. The
+first of these that is there counts: `.nvmrc`, `.node-version`, Volta's or `devEngines`' version, the newest Node of
+the workflows that `engines` allows, and last `engines`. If nothing names a Node, it is the newest with long-term
+support.
+
+### The package manager
+
+In `package.json`:
+
+```json
+{
+  "name": "shop",
+  "packageManager": "pnpm@10.4.1"
+}
+```
+
+Answer:
+
+```text
+package-manager = pnpm 10.4.1 (package.json)
+```
+
+Without `packageManager`, `devEngines.packageManager` counts, then the lockfile, which tells what wrote it. Without any
+of them, it is the npm that comes with Node.
+
+### A registry the project names
+
+In `package.json`:
+
+```json
+{
+  "name": "shop"
+}
+```
+
+In `.npmrc`:
+
+```ini
+registry=https://npm.example.org/
+@shop:registry=https://packages.example.org/npm/
+```
+
+Answer:
+
+```text
+host.npm.example.org = npm.example.org (.npmrc)
+host.packages.example.org = packages.example.org (.npmrc)
+```
+
+A token beside a registry is never in the answer; only that there is one, and where. For a registry of your own
+settings, the adapter writes an `.npmrc` in a task that reaches it through Porelo's broker.
+
+## What it cannot recognize
+
+It says so, with the file and, where there is one, the line. You then add what is missing to `project.yml`.
+
+| It names | Why |
+|---|---|
+| a package that runs a script when it is installed | no file names a host the script may fetch from |
+| a registry that wants a token the task's tool cannot be given yet | installing from it does not work in a task |
+| Bun, and any other package manager it does not know | none is installed for it |
+| a lockfile it cannot read | the hosts in it are not known |
+
+For `cypress`, `electron`, `prebuild-install`, `puppeteer`, `re2` and `sqlite3` it knows the hosts and adds them.
+
+It does not look for container images: name each image your build starts under `containers.images` yourself.
+
+How Porelo uses an adapter: [How it works](how-it-works.md).

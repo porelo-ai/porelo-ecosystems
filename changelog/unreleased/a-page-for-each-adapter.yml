@@ -1,0 +1,2 @@
+title: Each adapter has a page of its own in the documentation that says which files it reads, what it finds in each, what that becomes in `project.yml` and what it cannot recognize, with examples a test runs through the adapter.
+type: other

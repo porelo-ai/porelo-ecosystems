@@ -5,7 +5,7 @@
 > **Crazy chicken - just hatched.** Interfaces, formats and even the purpose may change any day. Use it only to try ideas, never to build on.
 
 An ecosystem adapter reads your project once and proposes what Porelo's tasks for it need: the tools in their
-versions, the servers the build reaches, the memory it needs.
+versions, the servers the build reaches and, for Maven, the container images it starts.
 
 - **You decide.** You read the proposal and say yes; only then is it written into `project.yml`, and from then on
   that file is yours.
@@ -16,7 +16,8 @@ versions, the servers the build reaches, the memory it needs.
 
 For example, for a Java project built with Maven, the Maven adapter reads your `pom.xml` files and your own Maven
 settings and proposes the JDK and Maven in the versions your project asks for and the repository hosts its build
-downloads from. The [documentation](doc/index.md) tells more.
+downloads from. The [documentation](doc/index.md) tells more, with a page for each adapter:
+[Maven](doc/maven.md), [Gradle](doc/gradle.md), [npm](doc/npm.md), [pip](doc/pip.md), [Flutter](doc/flutter.md).
 
 ## How to install it
 
