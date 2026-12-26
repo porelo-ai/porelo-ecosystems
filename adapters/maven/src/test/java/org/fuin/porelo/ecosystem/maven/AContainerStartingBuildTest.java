@@ -8,7 +8,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-/** Harm prevented: a person starts a task for a build that cannot run in one, unwarned. */
+/**
+ * Harm prevented: a person does not learn that a build starts containers, or is told so wrongly.
+ */
 class AContainerStartingBuildTest extends DetectionCase {
     private static final String TESTCONTAINERS =
             """
@@ -19,7 +21,7 @@ class AContainerStartingBuildTest extends DetectionCase {
             """;
 
     @Test
-    void testcontainersIsWarnedOfWithWhatStillWorks() throws IOException {
+    void testcontainersIsNamedAsWhatStartsContainers() throws IOException {
         f.pom("pom.xml", project("child", TESTCONTAINERS));
 
         assertThat(detect().unplaced())
@@ -30,13 +32,10 @@ class AContainerStartingBuildTest extends DetectionCase {
                             assertThat(u.file()).as("where it stands").isEqualTo("pom.xml");
                             assertThat(u.line()).as("its line, not the pom's").isEqualTo(7);
                             assertThat(u.note())
-                                    .as("what fails, and what still works")
-                                    .contains("a task does not support")
-                                    .contains("-DskipTests")
-                                    .contains("skip themselves")
-                                    .contains("nothing in porelo.yml changes that")
-                                    .contains("any security class")
-                                    .doesNotContain("-DskipITs");
+                                    .as("what starts them, and nothing a task cannot do")
+                                    .contains("Testcontainers")
+                                    .contains("start containers")
+                                    .doesNotContain("support", "-DskipTests");
                         });
     }
 
@@ -48,23 +47,43 @@ class AContainerStartingBuildTest extends DetectionCase {
         "org.eclipse.jkube, openshift-maven-plugin",
         "io.fabric8, fabric8-maven-plugin"
     })
-    void aPluginThatStartsContainersIsWarnedOf(String group, String artifact) throws IOException {
+    void aPluginThatStartsContainersIsNamed(String group, String artifact) throws IOException {
         f.pom("pom.xml", project("child", plugin(group, artifact, "")));
 
         assertThat(detect().unplaced())
-                .as("its goals fail in a task")
+                .as("the person reads it before starting")
                 .singleElement()
                 .satisfies(
                         u -> {
                             assertThat(u.note())
-                                    .as("it names what fails")
+                                    .as("what starts them, and nothing a task cannot do")
                                     .contains(artifact)
-                                    .contains("nothing in porelo.yml changes that")
-                                    .contains("any security class")
-                                    .contains("leaves those goals out")
-                                    .contains("a task does not support");
+                                    .contains("containers")
+                                    .doesNotContain("support", "porelo.yml");
                             assertThat(u.file()).as("where it stands").isEqualTo("pom.xml");
                             assertThat(u.line()).as("its line, not the pom's").isEqualTo(7);
+                        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "io.fabric8, docker-maven-plugin",
+        "com.spotify, dockerfile-maven-plugin",
+        "org.eclipse.jkube, kubernetes-maven-plugin",
+        "org.eclipse.jkube, openshift-maven-plugin",
+        "io.fabric8, fabric8-maven-plugin"
+    })
+    void aPluginWhoseImagesAreNotReadIsUnknownAtItsPlace(String group, String artifact)
+            throws IOException {
+        f.pom("pom.xml", project("child", plugin(group, artifact, "")));
+
+        assertThat(only("container"))
+                .as("it starts some, and none is guessed")
+                .satisfies(
+                        x -> {
+                            assertThat(x.unknown()).as("not read").isTrue();
+                            assertThat(x.line()).as("where it stands").isEqualTo(7);
+                            assertThat(x.note()).as("by what").contains(artifact);
                         });
     }
 
