@@ -176,7 +176,7 @@
                                         <goal>jdeb</goal>
                                     </goals>
                                     <configuration>
-                                        <deb>${project.build.directory}/${project.artifactId}_${package.version}_${porelo.arch.deb}.deb</deb>
+                                        <deb>${project.build.directory}/${project.artifactId}_${package.version}_amd64.deb</deb>
                                         <controlDir>${project.basedir}/src/deb/control</controlDir>
                                         <dataSet>
                                             <data>
@@ -242,7 +242,7 @@
                                 <forceRelease>true</forceRelease>
                                 <summary>${adapter.summary}</summary>
                                 <description>${adapter.description}</description>
-                                <architecture>${porelo.arch.rpm}</architecture>
+                                <architecture>x86_64</architecture>
                                 <group>Applications/System</group>
                                 <!-- The program's, and those of what it compiles in, as THIRD-PARTY-NOTICES gives them. -->
                                 <license>${adapter.license}</license>
