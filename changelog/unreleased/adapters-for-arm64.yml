@@ -1,0 +1,2 @@
+title: Publish the five adapters for arm64 too, as `.deb` packages for `arm64` and `.rpm` packages for `aarch64` in the same package repositories, built, tested and published together with those for x86-64
+type: added

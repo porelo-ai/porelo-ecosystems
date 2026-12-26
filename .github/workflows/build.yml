@@ -1,7 +1,8 @@
 # Builds the ecosystem adapters on every change: compiled, unit tests run, and the shared checks of the root's validate.
 # Nothing goes to Maven Central: an adapter is a native executable in a package of its own, found at run time over the
-# contract, and nothing builds against an artifact here. A push to main publishes its .deb and .rpm to the snapshots
-# channel, and a tag v<version> to the releases channel, where Porelo's own packages lie.
+# contract, and nothing builds against an artifact here. Each builds on x86-64 and on arm64; a push to main publishes both
+# architectures' .deb and .rpm together, once both builds are green, to the snapshots channel, and a tag v<version> to the
+# releases channel, where Porelo's own packages lie.
 # Against porelo-parent as a snapshot while it is one (-U takes the newest), as the shared rules allow.
 name: Build
 
@@ -34,12 +35,15 @@ concurrency:
 
 jobs:
     build:
-        name: Build, packages and publish
+        name: Build and test
         # Pinned, not ubuntu-latest.
         runs-on: ubuntu-24.04
-        # A run takes about 8 minutes, the executable most of them. An outside host that is down is asked again for up to
-        # 15 minutes, by each of several steps at worst, and a job cut off while it publishes leaves half of it there.
-        timeout-minutes: 120
+        # A run takes about 8 minutes, the executables most of them. An outside host that is down is asked again for up to
+        # 15 minutes, by each of several steps at worst.
+        timeout-minutes: 75
+        outputs:
+            publish: ${{ steps.publishes.outputs.publish }}
+            channel: ${{ steps.channel.outputs.channel }}
         steps:
             # Every commit, so the pushed range can be read.
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,45 +55,11 @@ jobs:
               id: pinned-jdk
               uses: ./.github/actions/pinned-jdk
 
-            # check-package-version reads the built .rpm with rpm, which the runner is not promised to have, and the
-            # packages are unpacked below with rpm2cpio and cpio. Only what the runner lacks is installed, so a pin never
-            # downgrades what its image ships.
-            - name: What reads the built packages
-              id: package-tools
-              run: |
-                  set -euo pipefail
-                  missing=
-                  while IFS= read -r pin; do
-                      have=$(dpkg-query -W -f='${db:Status-Status}' "${pin%%=*}" 2> /dev/null) || have=
-                      [ "$have" = installed ] || missing+="$pin "
-                  done < packages/ubuntu-24.04.list
-                  echo "missing: ${missing:-nothing}"
-                  echo "missing=$missing" >> "$GITHUB_OUTPUT"
-
-            - if: steps.package-tools.outputs.missing != ''
-              uses: ./.github/actions/porelo-fetch/packages
+            - name: The packages for x86-64
+              uses: ./.github/actions/packages
               with:
-                  packages: ${{ steps.package-tools.outputs.missing }}
-
-            - name: The tools are there
-              run: |
-                  set -eu
-                  for tool in rpm rpm2cpio cpio; do
-                      command -v "$tool" > /dev/null || { echo "::error::$tool is not on the PATH"; exit 1; }
-                  done
-                  rpm --version
-                  cpio --version | head -1
-
-            # validate runs check-actions, check-fetches, check-shared, check-citations and check-readmes. A dispatch with publish_only
-            # on main skips the tests.
-            - name: Build, tests, the executable and its package, and the shared checks
-              env:
-                  SKIP_TESTS: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main' }}
-              run: |
-                  set -eu
-                  skip=()
-                  [ "$SKIP_TESTS" != true ] || skip=(-DskipTests)
-                  ./mvnw -B -U -s settings.xml -Pnative verify -Dpackage.snapshot.run=${{ github.run_number }} "${skip[@]}"
+                  architecture: amd64
+                  skip-tests: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main' }}
 
             # A direct push to main never meets the pull request's check, so the push's own range is read here, by the
             # rule this commit carries. A tag checks the commit it names alone, a first commit too. The push that creates main names no start (all
@@ -139,50 +109,6 @@ jobs:
                   ./mvnw -B -s settings.xml help:effective-pom -Doutput=target/effective-pom.xml
                   ./mvnw -B -s settings.xml -N exec:exec@check-releases
 
-            # Each as a machine would hold it: a package missing a library or built wrongly stops here, not on a person's machine.
-            # An adapter is a module that packages, by its control file: shared and an adapter without code have none.
-            - name: Each package answers from what it unpacks to, with an empty environment
-              run: |
-                  set -euo pipefail
-                  only() {
-                      [ "$#" = 1 ] && [ -f "$1" ] || { echo "::error::expected one package, matched: $*" >&2; exit 1; }
-                      echo "$1"
-                  }
-                  # The Maven adapter alone offers the credentials of the person's own settings.
-                  answers() {
-                      local said expected offers=""
-                      [ "$tool" != maven ] || offers=',"offered-credentials","offered-secret"'
-                      said="$(env -i "$1/usr/libexec/porelo/adapters/$tool/adapter" describe)"
-                      expected="{\"adapter\":\"$tool\",\"services\":[{\"name\":\"build-tool\",\"contract\":\"Ecosystem\",\"version\":\"5.0\",\"functions\":[\"detect\",\"configure\",\"resolve\"$offers],\"credentialKinds\":[\"basic\",\"header\"]}]}"
-                      echo "  $2 answers $said"
-                      [ "$said" = "$expected" ] \
-                          || { echo "::error::$2 answered '$said', not '$expected'"; exit 1; }
-                  }
-                  checked=0
-                  for control in adapters/*/src/deb/control/control; do
-                      [ -f "$control" ] || continue
-                      tool="${control#adapters/}"
-                      tool="${tool%%/*}"
-                      deb="$(only "adapters/$tool"/target/*.deb)"
-                      rpm="$(only "adapters/$tool"/target/*.rpm)"
-                      unpacked="$RUNNER_TEMP/unpacked-$tool"
-                      mkdir -p "$unpacked/deb" "$unpacked/rpm"
-                      dpkg-deb -x "$deb" "$unpacked/deb"
-                      answers "$unpacked/deb" "$(basename "$deb")"
-                      rpm2cpio "$PWD/$rpm" | (cd "$unpacked/rpm" && cpio -idm --quiet)
-                      answers "$unpacked/rpm" "$(basename "$rpm")"
-                      checked=$((checked + 1))
-                  done
-                  [ "$checked" -gt 0 ] || { echo "::error::no adapter's package was found to check"; exit 1; }
-
-            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: packages
-                  path: |
-                      adapters/*/target/*.deb
-                      adapters/*/target/*.rpm
-                  if-no-files-found: error
-
             - name: Not publishing
               if: "!((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main'))"
               run: |
@@ -222,16 +148,86 @@ jobs:
                   fi
                   tail -1 "$GITHUB_OUTPUT"
 
+            # Even after a failure, so what the job fetched is not asked of Central again.
+            - if: always()
+              uses: ./.github/actions/maven-cache-save
+              with:
+                  key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
+
+    # The same build on arm64. What concerns the commit alone, its messages, tag and dependencies, is checked once, by the
+    # job above. A host's forge has no arm64 runner.
+    arm64:
+        name: Build and test on arm64
+        if: github.server_url == 'https://github.com'
+        runs-on: ubuntu-24.04-arm
+        timeout-minutes: 75
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: The pinned GraalVM
+              id: pinned-jdk
+              uses: ./.github/actions/pinned-jdk
+
+            - name: The packages for arm64
+              uses: ./.github/actions/packages
+              with:
+                  architecture: arm64
+                  skip-tests: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main' }}
+
+            # Even after a failure, so what the job fetched is not asked of Central again.
+            - if: always()
+              uses: ./.github/actions/maven-cache-save
+              with:
+                  key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
+
+    # Only when every build is green, so a version comes for both architectures or for neither. The packages are the ones
+    # the builds checked, taken from the run's artifacts, and are counted on every run; they are sent only where the job
+    # build says that this run publishes. On a host's forge, x86-64 alone.
+    publish:
+        name: Publish
+        needs: [build, arm64]
+        if: >-
+            !cancelled() && needs.build.result == 'success'
+            && (needs.arm64.result == 'success'
+                || (needs.arm64.result == 'skipped' && github.server_url != 'https://github.com'))
+        runs-on: ubuntu-24.04
+        # The steps' own limits; a job cut off while it publishes leaves half of it there.
+        timeout-minutes: 200
+        env:
+            ARCHITECTURES: ${{ github.server_url == 'https://github.com' && 'amd64 arm64' || 'amd64' }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: packages-amd64
+                  path: packages/amd64
+
+            - if: needs.arm64.result == 'success'
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: packages-arm64
+                  path: packages/arm64
+
+            # Before anything is sent: one .deb and one .rpm for each adapter and architecture, all of one version, and
+            # nothing else.
+            - name: Every adapter's packages for each architecture
+              run: bash .github/scripts/packages-complete.sh packages $ARCHITECTURES
+
             # A .deb without its properties is stored and never indexed.
             - name: Publish the packages
-              # Longer than twice the 15 minutes a host that is down is asked again, so a call that came through late
-              # does not cut the next one off.
-              timeout-minutes: 35
-              if: steps.publishes.outputs.publish == 'true'
+              if: needs.build.outputs.publish == 'true'
+              # Twenty uploads, and a host that is down is asked again for 15 minutes: longer than twice that, so a call
+              # that came through late does not cut the next one off.
+              timeout-minutes: 60
               env:
                   JF_URL: ${{ vars.JF_URL }}
                   JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
-                  CHANNEL: ${{ steps.channel.outputs.channel }}
+                  CHANNEL: ${{ needs.build.outputs.channel }}
               run: |
                   set -euo pipefail
                   case "$JF_URL" in
@@ -242,20 +238,6 @@ jobs:
                   base="${JF_URL%/}/artifactory"
                   . .github/scripts/artifactory.sh
                   answer="$RUNNER_TEMP/artifactory-answer"
-                  # A glob that matches several files would shift put's arguments and upload the wrong thing.
-                  only() {
-                      [ "$#" = 1 ] && [ -f "$1" ] || { echo "::error::expected one package, matched: $*" >&2; exit 1; }
-                      echo "$1"
-                  }
-                  # Every adapter's pair, found before anything is sent.
-                  pairs=()
-                  for control in adapters/*/src/deb/control/control; do
-                      [ -f "$control" ] || continue
-                      tool="${control#adapters/}"
-                      tool="${tool%%/*}"
-                      pairs+=("$tool" "$(only "adapters/$tool"/target/*.deb)" "$(only "adapters/$tool"/target/*.rpm)")
-                  done
-                  [ "${#pairs[@]}" -gt 0 ] || { echo "::error::no adapter's package was found to publish"; exit 1; }
                   # Asked of the store, not the index, which lags an upload. A published release is never replaced, and an
                   # answer other than there or not there stops the release.
                   absent() {
@@ -267,11 +249,13 @@ jobs:
                           *) echo "::error::$1 answered $status: it is published already, or that is unknown"; exit 1 ;;
                       esac
                   }
-                  # All are asked before any is sent, so one adapter published already sends none of the others.
+                  # All are asked before any is sent, so one package published already sends none of the others.
                   if [ "$CHANNEL" = releases ]; then
-                      for ((i = 0; i < ${#pairs[@]}; i += 3)); do
-                          absent "porelo-dist-deb/pool/main/p/porelo-ecosystem-${pairs[i]}/$(basename "${pairs[i + 1]}")"
-                          absent "porelo-dist-rpm/${CHANNEL}/$(basename "${pairs[i + 2]}")"
+                      for p in packages/*/*.deb; do
+                          absent "porelo-dist-deb/pool/main/p/$(basename "${p%%_*}")/$(basename "$p")"
+                      done
+                      for p in packages/*/*.rpm; do
+                          absent "porelo-dist-rpm/${CHANNEL}/$(basename "$p")"
                       done
                   fi
                   # Assigned first, so a checksum that cannot be computed stops here instead of sending an empty header,
@@ -290,31 +274,31 @@ jobs:
                           *) echo "::error::Artifactory answered $status to the upload of $(basename "$1"), not a 2xx: $(head -c 300 "$answer")"; exit 1 ;;
                       esac
                   }
-                  for ((i = 0; i < ${#pairs[@]}; i += 3)); do
-                      put "${pairs[i + 1]}" "porelo-dist-deb/pool/main/p/porelo-ecosystem-${pairs[i]}/" \
-                          "deb.distribution=${CHANNEL};deb.component=main;deb.architecture=amd64"
-                      put "${pairs[i + 2]}" "porelo-dist-rpm/${CHANNEL}/"
+                  for arch in $ARCHITECTURES; do
+                      for p in "packages/$arch"/*.deb; do
+                          put "$p" "porelo-dist-deb/pool/main/p/$(basename "${p%%_*}")/" \
+                              "deb.distribution=${CHANNEL};deb.component=main;deb.architecture=$arch"
+                      done
+                      for p in "packages/$arch"/*.rpm; do
+                          put "$p" "porelo-dist-rpm/${CHANNEL}/"
+                      done
                   done
 
             # Uploaded is not installable: indexing is asynchronous and fails silently. Read anonymously, as an installer
             # sees it, and it must name the very file just uploaded: yesterday's build in the index would pass otherwise.
             - name: The packages are indexed, not merely stored
+              if: needs.build.outputs.publish == 'true'
               # Longer than twice the 15 minutes a host that is down is asked again, so a call that came through late
               # does not cut the next one off.
               timeout-minutes: 35
-              if: steps.publishes.outputs.publish == 'true'
               env:
                   JF_URL: ${{ vars.JF_URL }}
-                  CHANNEL: ${{ steps.channel.outputs.channel }}
+                  CHANNEL: ${{ needs.build.outputs.channel }}
               run: |
                   set -euo pipefail
                   base="${JF_URL%/}/artifactory"
-                  only() {
-                      [ "$#" = 1 ] && [ -f "$1" ] || { echo "::error::expected one package, matched: $*" >&2; exit 1; }
-                      echo "$1"
-                  }
                   . .github/scripts/artifactory.sh
-                  # Asked outside any condition, so a host that is down ends the step by the rule, not by 20 reads of it.
+                  # Asked outside any condition, so a host that is down ends the step by the rule, not by 100 reads of it.
                   fetched() {
                       ART_ATTEMPT=30 art_ask "$1" -L "$2"
                       [ "$(cat "$1.status")" = 200 ] || : > "$1"
@@ -323,48 +307,51 @@ jobs:
                   mkdir -p "$indexes"
                   read_indexes() {
                       local location
-                      fetched "$indexes/Packages" "$base/porelo-dist-deb/dists/${CHANNEL}/main/binary-amd64/Packages"
+                      for arch in $ARCHITECTURES; do
+                          fetched "$indexes/Packages-$arch" "$base/porelo-dist-deb/dists/${CHANNEL}/main/binary-$arch/Packages"
+                      done
                       fetched "$indexes/repomd.xml" "$base/porelo-dist-rpm/${CHANNEL}/repodata/repomd.xml"
                       location="$(sed -n 's/.*<location href="\([^"]*primary.xml.gz\)".*/\1/p' "$indexes/repomd.xml" | head -1)"
                       : > "$indexes/primary.xml.gz"
                       [ -z "$location" ] || fetched "$indexes/primary.xml.gz" "$base/porelo-dist-rpm/${CHANNEL}/$location"
                   }
-                  indexed() {
-                      local primary
-                      grep -qxF "Filename: pool/main/p/porelo-ecosystem-$1/$2" "$indexes/Packages" || return 1
-                      primary="$(gunzip -c "$indexes/primary.xml.gz" 2> /dev/null)" || return 1
-                      grep -qF "$3" <<< "$primary"
-                  }
-                  probed=0
-                  for control in adapters/*/src/deb/control/control; do
-                      [ -f "$control" ] || continue
-                      tool="${control#adapters/}"
-                      tool="${tool%%/*}"
-                      deb="$(basename "$(only "adapters/$tool"/target/*.deb)")"
-                      rpm="$(basename "$(only "adapters/$tool"/target/*.rpm)")"
-                      found=false
-                      for attempt in $(seq 1 20); do
-                          read_indexes
-                          if indexed "$tool" "$deb" "$rpm"; then
-                              echo "indexed: $deb and $rpm"
-                              found=true
-                              break
-                          fi
-                          sleep 6
+                  # What an index does not name yet, a line each.
+                  missing() {
+                      local p primary
+                      for arch in $ARCHITECTURES; do
+                          for p in "packages/$arch"/*.deb; do
+                              grep -qxF "Filename: pool/main/p/$(basename "${p%%_*}")/$(basename "$p")" "$indexes/Packages-$arch" \
+                                  || echo "binary-$arch: $(basename "$p")"
+                          done
                       done
-                      [ "$found" = true ] || { echo "::error::$deb or $rpm is uploaded but not indexed after 20 reads"; exit 1; }
-                      probed=$((probed + 1))
+                      primary="$(gunzip -c "$indexes/primary.xml.gz" 2> /dev/null)" || primary=
+                      for p in packages/*/*.rpm; do
+                          grep -qF "$(basename "$p")" <<< "$primary" || echo "rpm: $(basename "$p")"
+                      done
+                  }
+                  for attempt in $(seq 1 100); do
+                      read_indexes
+                      left="$(missing)"
+                      [ -n "$left" ] || { echo "indexed at read $attempt"; exit 0; }
+                      sleep 6
                   done
-                  [ "$probed" -gt 0 ] || { echo "::error::no adapter's package was found to probe"; exit 1; }
+                  echo "::error::uploaded but not indexed after 100 reads:"
+                  echo "$left"
+                  exit 1
+
+            - name: The pinned GraalVM
+              id: pinned-jdk
+              if: needs.build.outputs.publish == 'true' && github.ref == 'refs/heads/main'
+              uses: ./.github/actions/pinned-jdk
 
             # The tool is fetched before the token is set, and only the next step holds it.
             - name: The tool that writes the second copies
-              if: steps.publishes.outputs.publish == 'true' && github.ref == 'refs/heads/main'
+              if: needs.build.outputs.publish == 'true' && github.ref == 'refs/heads/main'
               run: ./mvnw -B -q -s settings.xml -N -Pci-tools dependency:build-classpath -Dmdep.outputFile=target/cp.txt
 
             - name: The second copies of what is pinned
               timeout-minutes: 25
-              if: steps.publishes.outputs.publish == 'true' && github.ref == 'refs/heads/main'
+              if: needs.build.outputs.publish == 'true' && github.ref == 'refs/heads/main'
               env:
                   JF_URL: ${{ vars.JF_URL }}
                   JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
@@ -377,8 +364,8 @@ jobs:
                   [ -n "${JF_ACCESS_TOKEN:+set}" ] || { echo "::error::secret JF_ACCESS_TOKEN is not set"; exit 1; }
                   java -cp "$(cat target/cp.txt)" org.fuin.porelo.release.Main pinned-mirror
 
-            # Even after a failure, so what the job fetched is not asked of Central again.
-            - if: always()
+            # Under a key of its own, since the job build has saved the run's.
+            - if: always() && steps.pinned-jdk.outputs.maven-cache-key != ''
               uses: ./.github/actions/maven-cache-save
               with:
-                  key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
+                  key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}-publish

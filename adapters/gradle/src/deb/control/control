@@ -2,7 +2,7 @@ Package: porelo-ecosystem-gradle
 Version: [[package.version]]
 Section: utils
 Priority: optional
-Architecture: amd64
+Architecture: [[porelo.arch.deb]]
 # The executable links both, and jdeb does not read it to find out; check-linkage holds these floors to it.
 Depends: porelo, libc6 (>= [[package.glibc.floor]]), zlib1g (>= 1:[[package.zlib.floor]])
 Maintainer: Michael Schnell <michael@fuin.org>

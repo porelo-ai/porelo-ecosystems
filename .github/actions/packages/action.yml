@@ -1,0 +1,118 @@
+# The build of one architecture, the same for each job that has one: the whole verify with the five executables, their .deb
+# and .rpm, each checked as a machine would hold it, and left as an artifact named for the architecture. Needs the
+# repository checked out and pinned-jdk run.
+name: Packages
+description: Builds and tests the adapters and their .deb and .rpm on this runner, checks each, and uploads them as an artifact.
+inputs:
+    architecture:
+        description: The architecture as Debian names it, in the artifact's name packages-<architecture>.
+        required: true
+    skip-tests:
+        description: true builds the packages alone, without a test run.
+        default: 'false'
+runs:
+    using: composite
+    steps:
+        # check-package-version reads the built .rpm with rpm, which the runner is not promised to have, and the
+        # packages are unpacked below with rpm2cpio and cpio. Only what the runner lacks is installed, so a pin never
+        # downgrades what its image ships.
+        - name: What reads the built packages
+          id: package-tools
+          env:
+              # The pins of this runner's own processor.
+              LIST: ${{ inputs.architecture == 'arm64' && 'ubuntu-24.04-arm64' || 'ubuntu-24.04' }}
+          shell: bash
+          run: |
+              set -euo pipefail
+              missing=
+              while IFS= read -r pin; do
+                  have=$(dpkg-query -W -f='${db:Status-Status}' "${pin%%=*}" 2> /dev/null) || have=
+                  [ "$have" = installed ] || missing+="$pin "
+              done < "packages/$LIST.list"
+              echo "missing: ${missing:-nothing}"
+              echo "missing=$missing" >> "$GITHUB_OUTPUT"
+
+        - if: steps.package-tools.outputs.missing != ''
+          uses: ./.github/actions/porelo-fetch/packages
+          with:
+              packages: ${{ steps.package-tools.outputs.missing }}
+
+        - name: The tools are there
+          shell: bash
+          run: |
+              set -eu
+              for tool in rpm rpm2cpio cpio; do
+                  command -v "$tool" > /dev/null || { echo "::error::$tool is not on the PATH"; exit 1; }
+              done
+              rpm --version
+              cpio --version | head -1
+
+        # validate runs check-actions, check-fetches, check-shared, check-citations and check-readmes. A dispatch with publish_only
+        # on main skips the tests.
+        - name: Build, tests, the executable and its package, and the shared checks
+          env:
+              SKIP_TESTS: ${{ inputs.skip-tests }}
+          shell: bash
+          run: |
+              set -eu
+              skip=()
+              [ "$SKIP_TESTS" != true ] || skip=(-DskipTests)
+              ./mvnw -B -U -s settings.xml -Pnative verify -Dpackage.snapshot.run=${{ github.run_number }} "${skip[@]}"
+
+        # Each as a machine would hold it: a package missing a library or built wrongly stops here, not on a person's machine.
+        # An adapter is a module that packages, by its control file: shared and an adapter without code have none.
+        - name: Each package is for this machine, and answers unpacked and installed, with an empty environment
+          shell: bash
+          run: |
+              set -euo pipefail
+              only() {
+                  [ "$#" = 1 ] && [ -f "$1" ] || { echo "::error::expected one package, matched: $*" >&2; exit 1; }
+                  echo "$1"
+              }
+              # The Maven adapter alone offers the credentials of the person's own settings.
+              answers() {
+                  local said expected offers=""
+                  [ "$tool" != maven ] || offers=',"offered-credentials","offered-secret"'
+                  said="$(env -i "$1/usr/libexec/porelo/adapters/$tool/adapter" describe)"
+                  expected="{\"adapter\":\"$tool\",\"services\":[{\"name\":\"build-tool\",\"contract\":\"Ecosystem\",\"version\":\"5.0\",\"functions\":[\"detect\",\"configure\",\"resolve\"$offers],\"credentialKinds\":[\"basic\",\"header\"]}]}"
+                  echo "  $2 answers $said"
+                  [ "$said" = "$expected" ] \
+                      || { echo "::error::$2 answered '$said', not '$expected'"; exit 1; }
+              }
+              # Side by side, since an artifact keeps the folders below what its files have in common.
+              mkdir -p target/packages
+              root=()
+              [ "$(id -u)" -eq 0 ] || root=(sudo)
+              checked=0
+              for control in adapters/*/src/deb/control/control; do
+                  [ -f "$control" ] || continue
+                  tool="${control#adapters/}"
+                  tool="${tool%%/*}"
+                  deb="$(only "adapters/$tool"/target/*.deb)"
+                  rpm="$(only "adapters/$tool"/target/*.rpm)"
+                  # Named by the machine that built it, so a name left fixed in a pom shows on the other processor.
+                  [ "$(dpkg-deb --field "$deb" Architecture)" = "$(dpkg --print-architecture)" ] \
+                      || { echo "::error::$(basename "$deb") is for $(dpkg-deb --field "$deb" Architecture), built on $(dpkg --print-architecture)"; exit 1; }
+                  [ "$(rpm -qp --qf '%{ARCH}' "$rpm")" = "$(uname -m)" ] \
+                      || { echo "::error::$(basename "$rpm") is for $(rpm -qp --qf '%{ARCH}' "$rpm"), built on $(uname -m)"; exit 1; }
+                  unpacked="$RUNNER_TEMP/unpacked-$tool"
+                  mkdir -p "$unpacked/deb" "$unpacked/rpm"
+                  dpkg-deb -x "$deb" "$unpacked/deb"
+                  answers "$unpacked/deb" "$(basename "$deb")"
+                  rpm2cpio "$PWD/$rpm" | (cd "$unpacked/rpm" && cpio -idm --quiet)
+                  answers "$unpacked/rpm" "$(basename "$rpm")"
+                  # Porelo itself is not on this machine; every other dependency is still asked for.
+                  "${root[@]}" dpkg --ignore-depends=porelo -i "$deb"
+                  answers "" "$(basename "$deb"), installed,"
+                  cp "$deb" "$rpm" target/packages/
+                  checked=$((checked + 1))
+              done
+              [ "$checked" -gt 0 ] || { echo "::error::no adapter's package was found to check"; exit 1; }
+
+        - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          with:
+              name: packages-${{ inputs.architecture }}
+              path: target/packages
+              if-no-files-found: error
+              # A job run again builds its packages anew.
+              overwrite: true
