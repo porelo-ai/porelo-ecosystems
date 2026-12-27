@@ -92,5 +92,9 @@ check:
     - .github/scripts
 
 exempt:
+    - file: corpus/porelo.conf
+      reason: >-
+          Fetches shfmt in the corpus' reference container alone, checked against its digest, by hand and never in a
+          Build.
     - file: .github/scripts/artifactory.sh
       reason: Its curl runs inside the function pinned_retry is handed.
