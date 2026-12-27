@@ -1,0 +1,2 @@
+title: The Gradle adapter names `api.foojay.io` also where a settings convention plugin of the build's own applies foojay's JDK resolver, instead of saying that nothing downloads a JDK the build computes.
+type: fixed

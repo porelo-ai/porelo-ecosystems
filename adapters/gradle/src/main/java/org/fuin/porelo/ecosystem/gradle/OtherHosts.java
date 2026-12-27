@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.fuin.porelo.ecosystem.api.Unplaced;
 import org.fuin.porelo.ecosystem.shared.BoundedFile;
 import org.fuin.porelo.ecosystem.shared.FilePlaces;
@@ -238,9 +239,12 @@ final class OtherHosts {
 
     /** Where Gradle downloads the toolchains no installed JDK can stand for. */
     void readToolchains(BuildFiles files, List<JavaNeeds.Computed> computed) {
+        // Whether the settings apply a convention plugin of the build's own is not followed.
         boolean resolver =
-                files.builds().stream()
-                        .flatMap(build -> files.settings(build).stream())
+                Stream.concat(
+                                files.builds().stream()
+                                        .flatMap(build -> files.settings(build).stream()),
+                                files.scripts().stream().filter(OtherHosts::isSettingsPlugin))
                         .anyMatch(settings -> FOOJAY.matcher(settings.text()).find());
         for (JavaNeeds.Computed one : computed) {
             Place at = one.place();
@@ -270,6 +274,11 @@ final class OtherHosts {
                 hosts.add(host, at, "that toolchain's vendor");
             }
         }
+    }
+
+    private static boolean isSettingsPlugin(Script script) {
+        String name = script.file().getFileName().toString();
+        return name.endsWith(".settings.gradle") || name.endsWith(".settings.gradle.kts");
     }
 
     /** What Gradle downloads its daemon's JDK from, where the checkout pins another vendor's. */

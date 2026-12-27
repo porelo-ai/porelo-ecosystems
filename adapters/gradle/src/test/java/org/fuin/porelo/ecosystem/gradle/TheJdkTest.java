@@ -160,4 +160,26 @@ class TheJdkTest extends DetectionCase {
                 .singleElement()
                 .satisfies(u -> assertThat(u.note()).contains("must stand in the image"));
     }
+
+    /** Harm prevented: a build waits for a JDK's host, and the draft says nothing downloads one. */
+    @Test
+    void aResolverThatASettingsConventionPluginAppliesDownloadsAComputedToolchain()
+            throws IOException {
+        f.wrapper("9.5.1")
+                .write(
+                        "settings.gradle.kts",
+                        "pluginManagement { includeBuild(\"gradle/plugins\") }\n"
+                                + "plugins { id(\"our\") }")
+                .write("gradle/plugins/settings.gradle.kts", "")
+                .write(
+                        "gradle/plugins/src/main/kotlin/our.settings.gradle.kts",
+                        "plugins { id(\"org.gradle.toolchains.foojay-resolver-convention\") }")
+                .write("build.gradle", "\nJavaLanguageVersion.of(javaVersion)");
+
+        assertThat(f.values("host.")).as("where Gradle asks for it").contains("api.foojay.io");
+        assertThat(f.detect().unplaced())
+                .as("the JDK nobody checked")
+                .singleElement()
+                .satisfies(u -> assertThat(u.note()).contains("nobody checked"));
+    }
 }
