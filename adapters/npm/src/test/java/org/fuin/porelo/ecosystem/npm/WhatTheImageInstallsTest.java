@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.fuin.porelo.ecosystem.npm.Fixture.finding;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
@@ -13,6 +14,7 @@ import java.util.stream.Stream;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.VendorFetch;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -280,5 +282,23 @@ class WhatTheImageInstallsTest {
 
         assertThat(resolve(finding(NodeNeed.KEY, "24"), finding(ManagerNeed.KEY, "pnpm 11.3.0")))
                 .noneMatch(f -> f.key().startsWith("run.2"));
+    }
+
+    /** Harm prevented: a project that also tests the coming Node gets no Node and no manager. */
+    @Test
+    void aNodeOnlyThePreReleasesHaveLeavesTheNewestReleasedOneOfTheWorkflows(@TempDir Path root)
+            throws IOException {
+        published("pnpm", "10.3.0", ">=18");
+        Fixture f =
+                new Fixture(root)
+                        .write("package.json", "{\"packageManager\": \"pnpm@10.3.0\"}")
+                        .write(
+                                ".github/workflows/ci.yml",
+                                Fixture.WORKFLOW.replace("16, 22.x, 20", "24, 26, 28"));
+
+        List<Finding> all = new ToolResolver(vendor).resolve(f.detect().findings());
+
+        assertThat(found(all, "run.1-node").value()).as("Node").contains("node-v26.15.1-linux-x64");
+        assertThat(found(all, "run.2-pnpm").note()).as("its manager").contains("pnpm 10.3.0");
     }
 }

@@ -4,8 +4,11 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.BoundedFile;
@@ -75,22 +78,32 @@ final class NodeNeed {
                                 .map(text -> asked(text, checkout.inManifest(node), note)));
     }
 
-    // The newest one the workflows run, when the supported range takes it.
+    // Each the supported range takes, as one choice: the newest may have no release yet.
     private static Optional<Finding> tested(Checkout checkout) {
         String engines =
                 checkout.manifest().at("engines", "node").flatMap(JsonNode::text).orElse("");
-        return Workflows.inputs(checkout.root(), "actions/setup-node", "node-version").stream()
+        Map<Long, Workflows.Input> newestFirst = new TreeMap<>(Comparator.reverseOrder());
+        Workflows.inputs(checkout.root(), "actions/setup-node", "node-version").stream()
                 .filter(input -> IN_WORKFLOW.matcher(input.value()).matches())
                 .filter(input -> supports(engines, input.value()))
-                .max(
-                        Comparator.comparingLong(
-                                input -> VersionRange.number(newestOf(input.value()))))
-                .map(
+                .forEach(
                         input ->
+                                newestFirst.putIfAbsent(
+                                        VersionRange.number(newestOf(input.value())), input));
+        return newestFirst.values().stream()
+                .findFirst()
+                .map(
+                        newest ->
                                 asked(
-                                        input.value(),
-                                        input.place(),
-                                        "the newest Node its workflows run"));
+                                        newestFirst.values().stream()
+                                                .map(Workflows.Input::value)
+                                                .collect(Collectors.joining(" || ")),
+                                        newest.place(),
+                                        newestFirst.size() == 1
+                                                ? "the newest Node its workflows run"
+                                                : "the versions its workflows run, of which the"
+                                                        + " newest released one is taken, one with"
+                                                        + " long-term support first"));
     }
 
     private static boolean supports(String engines, String version) {

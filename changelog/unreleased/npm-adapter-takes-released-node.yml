@@ -1,0 +1,2 @@
+title: A project whose workflows also test a Node that exists only as a pre-release gets the newest released Node among those its workflows test, one with long-term support first, and its package manager with it; before, it got neither.
+type: fixed

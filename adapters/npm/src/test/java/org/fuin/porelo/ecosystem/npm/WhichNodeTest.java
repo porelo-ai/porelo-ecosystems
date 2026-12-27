@@ -41,7 +41,7 @@ class WhichNodeTest {
         isAsked(">=18", "package.json", 2);
 
         f.write(".github/workflows/ci.yml", Fixture.WORKFLOW);
-        isAsked("22.x", ".github/workflows/ci.yml", 5);
+        isAsked("22.x || 20", ".github/workflows/ci.yml", 5);
 
         f.write(
                 "package.json",
@@ -64,7 +64,7 @@ class WhichNodeTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"^20.19.0 || >=26, 20", "<20, 16", ">=30, >=30", "nonsense, 22.x"})
+    @CsvSource({"^20.19.0 || >=26, 20", "<20, 16", ">=30, >=30", "nonsense, 22.x || 20 || 16"})
     void aWorkflowsNodeCountsOnlyWhereTheSupportedRangeTakesIt(String engines, String asked)
             throws IOException {
         f.write("package.json", "{\"engines\": {\"node\": \"" + engines + "\"}}")
@@ -82,5 +82,16 @@ class WhichNodeTest {
 
         assertThat(node.unknown()).as("never guessed").isTrue();
         assertThat(node.file()).isEqualTo(".nvmrc");
+    }
+
+    /** Harm prevented: one version written in several ways stands in the draft several times. */
+    @Test
+    void aVersionWrittenInSeveralWaysIsAskedOnceAsItStandsFirst() throws IOException {
+        f.write("package.json", "{}")
+                .write(
+                        ".github/workflows/ci.yml",
+                        Fixture.WORKFLOW.replace("16, 22.x, 20", "20, v22, 22.x, 22, 20.x"));
+
+        isAsked("v22 || 20", ".github/workflows/ci.yml", 5);
     }
 }
