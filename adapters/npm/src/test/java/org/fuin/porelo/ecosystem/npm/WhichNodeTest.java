@@ -94,4 +94,77 @@ class WhichNodeTest {
 
         isAsked("v22 || 20", ".github/workflows/ci.yml", 5);
     }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            textBlock =
+                    """
+                    node = "26.15.1"                                   | 26.15.1
+                    node = { version = "24", postinstall = "x" }       | 24
+                    node = ["22.1", "20"]                              | 22.1
+                    node = [{ version = "22" }, "20"]                  | 22
+                    node = "lts"                                       | lts/*
+                    node = "lts-krypton"                               | lts/krypton
+                    node = "latest"                                    | latest
+                    nodejs = "26.15.1"                                 | 26.15.1
+                    """)
+    void aMiseTomlNamesTheNodeAtItsLine(String tool, String asked) throws IOException {
+        f.write("package.json", "{\"volta\": {\"node\": \"20.1.0\"}}")
+                .write("mise.toml", "[env]\nA = \"1\"\n[tools]\npnpm = \"10\"\n" + tool + "\n");
+
+        isAsked(asked, "mise.toml", 5);
+    }
+
+    @Test
+    void aMiseTomlsOwnTableNamesTheNodeAtItsVersion() throws IOException {
+        f.write("package.json", "{}").write("mise.toml", "[tools.node]\nversion = \"24.1\"\n");
+
+        isAsked("24.1", "mise.toml", 2);
+    }
+
+    @Test
+    void theHiddenMiseTomlCountsFirstAndTheOtherOnlyWhereThatNamesNoNode() throws IOException {
+        f.write("package.json", "{}")
+                .write("mise.toml", "[tools]\nnode = \"24\"\n")
+                .write(".mise.toml", "[tools]\n\nnode = \"26\"\n");
+        isAsked("26", ".mise.toml", 3);
+
+        f.write(".mise.toml", "[tools]\npython = \"3\"\n");
+        isAsked("24", "mise.toml", 2);
+
+        f.write(".node-version", "22");
+        isAsked("22", ".node-version", 1);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            textBlock =
+                    """
+                    node = "{{env.NODE}}"  | 2
+                    node = "sub-1:lts"     | 2
+                    node = ""              | 2
+                    node = []              | 2
+                    node = { path = "x" }  | 2
+                    pnpm =                 | 2
+                    """)
+    void aMiseTomlThatCannotBeReadLeavesTheNodeUnknownAtItsLine(String tool, int line)
+            throws IOException {
+        f.write("package.json", "{}").write("mise.toml", "[tools]\n" + tool + "\n");
+
+        Finding node = f.found(NodeNeed.KEY);
+
+        assertThat(node.unknown()).as("never guessed").isTrue();
+        assertThat(node.file()).as("its file").isEqualTo("mise.toml");
+        assertThat(node.line()).as("its line").isEqualTo(line);
+    }
+
+    @Test
+    void theFirstOfSeveralLinesOfAMiseTomlIsNamedAtItsOwn() throws IOException {
+        f.write("package.json", "{}")
+                .write("mise.toml", "[tools]\nnode = [\n  # first\n  \"24\",\n  \"22\",\n]\n");
+
+        isAsked("24", "mise.toml", 4);
+    }
 }

@@ -190,4 +190,27 @@ class NativeExecutableIT {
             }
         }
     }
+
+    /** Harm prevented: the TOML reader works on the JVM and fails in the installed adapter. */
+    @Test
+    void theExecutableReadsAMiseToml() throws IOException {
+        Fixture f =
+                new Fixture(root)
+                        .write("package.json", "{}")
+                        .write("mise.toml", "[tools]\nnode = \"26.15.1\"\n");
+
+        try (InstalledEcosystem adapter = new InstalledEcosystem(executable(), root)) {
+            assertThat(adapter.detect(f.checkout, f.home).findings())
+                    .as("the Node it names")
+                    .filteredOn(one -> one.key().equals(NodeNeed.KEY))
+                    .singleElement()
+                    .satisfies(one -> assertThat(one.value()).isEqualTo("26.15.1"))
+                    .satisfies(one -> assertThat(one.file()).isEqualTo("mise.toml"));
+
+            f.write("mise.toml", "[tools\n");
+            assertThat(adapter.detect(f.checkout, f.home))
+                    .as("a broken one, as on the JVM")
+                    .isEqualTo(new NpmEcosystem().detect(f.checkout, f.home));
+        }
+    }
 }

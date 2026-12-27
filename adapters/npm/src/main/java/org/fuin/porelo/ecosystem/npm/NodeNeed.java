@@ -42,6 +42,10 @@ final class NodeNeed {
                 return pinned.get();
             }
         }
+        Optional<Finding> mise = MisePin.of(checkout);
+        if (mise.isPresent()) {
+            return mise.get();
+        }
         JsonNode manifest = checkout.manifest();
         return written(checkout, manifest.at("volta", "node"), "volta.node")
                 .or(() -> written(checkout, runtime(manifest), "devEngines.runtime"))
@@ -138,7 +142,8 @@ final class NodeNeed {
         return Optional.empty();
     }
 
-    private static Finding asked(String version, Place place, String note) {
+    /** What a place asks for, or that it is unknown when that is no version, range or name. */
+    static Finding asked(String version, Place place, String note) {
         String plain = version.strip().toLowerCase(Locale.ROOT);
         if (!ALIAS.matcher(plain).matches()) {
             try {

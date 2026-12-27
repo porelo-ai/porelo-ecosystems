@@ -8,7 +8,7 @@ Yarn or nub. It runs no package manager and no script of the project.
 | File | What for |
 |---|---|
 | `package.json` | Node, the package manager, the packages |
-| `.nvmrc`, `.node-version` | the Node a developer uses |
+| `.nvmrc`, `.node-version`, `.mise.toml`, `mise.toml` | the Node a developer uses |
 | `.github/workflows/` | the Node the project tests with, from `actions/setup-node` |
 | `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock` | the package manager; the hosts packages come from |
 | `.npmrc`, `.yarnrc`, `.yarnrc.yml`, the project's and your own, `pnpm-workspace.yaml`, and the machine's `npmrc` | the registries |
@@ -49,10 +49,10 @@ node.version = >=22 (package.json)
 ```
 
 Porelo then proposes the newest Node with long-term support in that range, or the newest one where none has it. The
-first of these that is there counts: `.nvmrc`, `.node-version`, Volta's or `devEngines`' version, the versions of the
-workflows that `engines` allows, and last `engines`. All those versions of the workflows count together: Porelo proposes
-the newest released one with long-term support, or the newest released one where none has it. If nothing names a Node, it
-is the newest with long-term support.
+first of these that is there counts: `.nvmrc`, `.node-version`, `.mise.toml`, `mise.toml`, Volta's or `devEngines`'
+version, the versions of the workflows that `engines` allows, and last `engines`. All those versions of the workflows
+count together: Porelo proposes the newest released one with long-term support, or the newest released one where none has
+it. If nothing names a Node, it is the newest with long-term support.
 
 ### The package manager
 

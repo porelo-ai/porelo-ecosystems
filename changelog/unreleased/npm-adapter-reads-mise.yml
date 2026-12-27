@@ -1,0 +1,2 @@
+title: The npm adapter names the Node version a checkout's `.mise.toml` or `mise.toml` sets, with its file and line, after `.nvmrc` and `.node-version` and before every other place.
+type: added
