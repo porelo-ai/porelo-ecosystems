@@ -20,6 +20,7 @@ import org.yaml.snakeyaml.nodes.ScalarNode;
 /** The registries a Yarn from 2 on takes packages from, by the checkout's and the home's file. */
 final class YarnSettings {
     private static final String FILE = ".yarnrc.yml";
+    private static final String SCRIPTS = "enableScripts";
     private static final String SERVER = "npmRegistryServer";
     private static final Set<String> SECRETS = Set.of("npmAuthToken", "npmAuthIdent");
     private static final String BUILT_IN = "https://registry.yarnpkg.com/";
@@ -37,10 +38,15 @@ final class YarnSettings {
         this.reached = reached;
     }
 
-    /** Names the registries set, the checkout's before the home's, else the built-in one. */
-    static void read(Checkout checkout, Reached reached) {
+    /**
+     * Names the registries set, the checkout's before the home's, else the built-in one.
+     *
+     * @return whether the checkout turns install scripts on or off, empty when it says neither
+     */
+    static Optional<Boolean> read(Checkout checkout, Reached reached) {
         YarnSettings settings = new YarnSettings(reached);
-        settings.file(checkout, checkout.file(FILE));
+        // The checkout's alone: a task does not get the home's.
+        Optional<Boolean> scripts = settings.file(checkout, checkout.file(FILE));
         settings.file(checkout, checkout.homeFile(FILE));
         settings.registries.putIfAbsent(
                 "",
@@ -59,11 +65,12 @@ final class YarnSettings {
                     settings.credential(its == null ? BUILT_IN : its.written(), at);
                 });
         settings.answer();
+        return scripts;
     }
 
-    private void file(Checkout checkout, Path file) {
+    private Optional<Boolean> file(Checkout checkout, Path file) {
         if (!Files.isRegularFile(file)) {
-            return;
+            return Optional.empty();
         }
         Node root;
         try {
@@ -72,7 +79,7 @@ final class YarnSettings {
             reached.note(
                     checkout.at(file, 0),
                     "cannot be read, so the registries it names are not known");
-            return;
+            return Optional.empty();
         }
         registry("", root, checkout, file, "a registry of Yarn's");
         YamlText.entries(YamlText.get(root, "npmScopes"))
@@ -96,6 +103,10 @@ final class YarnSettings {
                                                         credential(
                                                                 name.getValue(),
                                                                 checkout.at(file, line))));
+        String written = YamlText.scalar(YamlText.get(root, SCRIPTS));
+        // On as well where it is set and not known from here, such as by a variable.
+        return Optional.ofNullable(written)
+                .map(value -> !value.equals("false") && !value.equals("0"));
     }
 
     private void registry(

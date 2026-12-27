@@ -73,6 +73,8 @@ final class Lockfiles {
     private final boolean notFromNpmjs;
     private final Set<String> said = new HashSet<>();
     private final Set<String> refused = new HashSet<>();
+    // Those a Yarn from 2 on runs the script of, whatever holds for the rest.
+    private final Set<String> let = new HashSet<>();
     private @Nullable Place addon;
 
     private Lockfiles(Checkout checkout, Reached reached, boolean noScripts, boolean notFromNpmjs) {
@@ -97,6 +99,9 @@ final class Lockfiles {
                         reached,
                         settings.noScripts(),
                         settings.ownDefault() && ManagerNeed.is(manager, ManagerNeed.NPM));
+        if (ManagerNeed.isModernYarn(manager)) {
+            locks.dependenciesMeta();
+        }
         locks.manifest();
         // npm reads the first of its two alone.
         OF_NPM.stream()
@@ -107,6 +112,24 @@ final class Lockfiles {
         locks.guarded(checkout.file(PNPM), locks::pnpm);
         locks.guarded(checkout.file(YARN), locks::yarn);
         return Optional.ofNullable(locks.addon);
+    }
+
+    // Which packages' scripts package.json turns on or off for Yarn, by "built".
+    private void dependenciesMeta() {
+        checkout.manifest().at("dependenciesMeta").stream()
+                .flatMap(all -> all.members().entrySet().stream())
+                .forEach(
+                        one -> {
+                            String key = one.getKey();
+                            // One version alone may be meant: name@1.0.0.
+                            int version = key.indexOf('@', 1);
+                            Optional<JsonNode> built = one.getValue().at("built");
+                            if (built.filter(JsonNode::isTrue).isPresent()) {
+                                let.add(version < 0 ? key : key.substring(0, version));
+                            } else if (built.isPresent() && version < 0) {
+                                refused.add(key);
+                            }
+                        });
     }
 
     // What package.json itself names: without a lockfile, all there is.
@@ -346,7 +369,7 @@ final class Lockfiles {
     }
 
     private void script(String name, Place at) {
-        if (noScripts || refused.contains(name)) {
+        if (!let.contains(name) && (noScripts || refused.contains(name))) {
             return;
         }
         List<String> hosts = SCRIPTS.get(name);

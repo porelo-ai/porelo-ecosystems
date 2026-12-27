@@ -131,7 +131,10 @@ public final class NpmEcosystem implements Ecosystem {
         Reached reached = new Reached();
         Registries.Settings settings = Registries.read(checkout, manager, reached);
         if (ManagerNeed.isModernYarn(manager)) {
-            YarnSettings.read(checkout, reached);
+            boolean scripts =
+                    YarnSettings.read(checkout, reached)
+                            .orElseGet(() -> !ManagerNeed.isYarnWithoutScripts(manager));
+            settings = new Registries.Settings(!scripts, settings.ownDefault());
         }
         Optional<Place> addon = Lockfiles.read(checkout, manager, settings, reached);
         addon.or(() -> ownAddon(checkout)).ifPresent(at -> findings.addAll(compiler(at)));

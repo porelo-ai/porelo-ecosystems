@@ -1,0 +1,2 @@
+title: The npm adapter's draft leaves out the hosts of install scripts that a Yarn from 2 on does not run, whether the project's `.yarnrc.yml` turns them off, its Yarn is 4.14 or later and nothing turns them on, or `dependenciesMeta` in `package.json` turns off one package's.
+type: fixed

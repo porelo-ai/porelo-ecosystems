@@ -5,12 +5,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Stream;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** Harm prevented: an installation stops at a host or a compiler the lockfile told of. */
@@ -258,5 +261,58 @@ class WhatLockfilesNameTest {
                 .singleElement()
                 .satisfies(note -> assertThat(note.file()).isEqualTo(name));
         assertThat(keys()).contains("host.registry.npmjs.org");
+    }
+
+    static Stream<Arguments> whetherYarnRunsPuppeteersScript() {
+        String off = "enableScripts: false\n";
+        String on = "enableScripts: true\n";
+        return Stream.of(
+                Arguments.of("turned off", "4.13.0", off, "", "", false),
+                Arguments.of("but on for it", "4.13.0", off, "", "\"puppeteer\": true", true),
+                Arguments.of(
+                        "on for a version", "4.13.0", off, "", "\"puppeteer@24.1.0\": true", true),
+                Arguments.of("off by default", "4.14.0", "", "", "", false),
+                Arguments.of("turned on", "4.14.0", on, "", "", true),
+                Arguments.of(
+                        "set by a variable",
+                        "4.14.0",
+                        "enableScripts: \"${X:-true}\"\n",
+                        "",
+                        "",
+                        true),
+                Arguments.of("off at home alone", "4.13.0", "", off, "", true),
+                Arguments.of("off for it", "4.13.0", on, "", "\"puppeteer\": false", false),
+                Arguments.of(
+                        "off for a version", "4.13.0", "", "", "\"puppeteer@1.0.0\": false", true),
+                Arguments.of(
+                        "Yarn 1 reads neither", "1.22.22", off, "", "\"puppeteer\": false", true));
+    }
+
+    /**
+     * Harm prevented: a host is opened for a script that never runs, or missing for one that does.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("whetherYarnRunsPuppeteersScript")
+    void aHostOfAnInstallScriptIsNamedWhereYarnRunsIt(
+            String what, String yarn, String ours, String homes, String built, boolean named)
+            throws IOException {
+        f.write(
+                        "package.json",
+                        "{\"packageManager\": \"yarn@%s\", \"dependenciesMeta\": {%s}}"
+                                .formatted(
+                                        yarn, built.replaceFirst(": (\\w+)$", ": {\"built\": $1}")))
+                .write(".yarnrc.yml", ours)
+                .home(".yarnrc.yml", homes)
+                .write(
+                        "yarn.lock",
+                        """
+                        __metadata:
+                          version: 8
+
+                        "puppeteer@npm:^24.0.0":
+                          resolution: "puppeteer@npm:24.1.0"
+                        """);
+
+        assertThat(keys().contains("host.storage.googleapis.com")).as(what).isEqualTo(named);
     }
 }

@@ -113,6 +113,9 @@ It says so, with the file and, where there is one, the line. You then add what i
 | a lockfile it cannot read | the hosts in it are not known |
 
 For `cypress`, `electron`, `prebuild-install`, `puppeteer`, `re2` and `sqlite3` it knows the hosts and adds them.
+Where the project turns install scripts off, by `ignore-scripts` in its `.npmrc`, by `enableScripts` in its
+`.yarnrc.yml` or for one package, named without a version, by `built` in `package.json`, such a script's hosts are left out and it is not named.
+Yarn runs none from 4.14 on unless the project turns them on.
 
 It does not look for container images: name each image your build starts under `containers.images` yourself.
 

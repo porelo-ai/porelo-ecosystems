@@ -82,6 +82,11 @@ final class ManagerNeed {
         return isFrom(manager, YARN, MODERN_YARN);
     }
 
+    /** Whether what was asked is a Yarn that runs no install script unless told to. */
+    static boolean isYarnWithoutScripts(Finding manager) {
+        return isFrom(manager, YARN, "4.14.0");
+    }
+
     /** Whether what was asked is this manager. */
     static boolean is(Finding manager, String name) {
         return manager.value().split(" ", 2)[0].equals(name);
