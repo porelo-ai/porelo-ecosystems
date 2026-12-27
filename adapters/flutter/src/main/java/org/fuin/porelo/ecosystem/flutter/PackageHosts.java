@@ -1,13 +1,18 @@
 package org.fuin.porelo.ecosystem.flutter;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.ecosystem.api.Finding;
@@ -25,6 +30,7 @@ import org.yaml.snakeyaml.nodes.ScalarNode;
 
 /** The hosts pub fetches a checkout's packages from; of an address only its host is answered. */
 final class PackageHosts {
+    private static final String LOCK = "pubspec.lock";
     // It serves the archives itself.
     private static final String PUB = "pub.dev";
     // Its name before, which pub reads as the one above.
@@ -40,7 +46,7 @@ final class PackageHosts {
     private final FilePlaces places;
     private final PubTokens tokens;
     private final Map<String, Finding> findings = new LinkedHashMap<>();
-    private final List<Unplaced> unplaced = new ArrayList<>();
+    private final Set<Unplaced> unplaced = new LinkedHashSet<>();
 
     PackageHosts(FilePlaces places, PubTokens tokens) {
         this.places = places;
@@ -56,8 +62,27 @@ final class PackageHosts {
         return List.copyOf(unplaced);
     }
 
-    /** Reads what a package's pubspec and its lock file name. */
-    void read(Packages.Member member) {
+    /** Reads what the packages' pubspecs and lock files name. */
+    void read(List<Packages.Member> members) {
+        Map<Path, Packages.Member> byFolder = new HashMap<>();
+        members.forEach(one -> byFolder.put(one.directory(), one));
+        Map<Packages.Member, List<Packages.Member>> together = new LinkedHashMap<>();
+        for (Packages.Member member : members) {
+            read(member);
+            together.computeIfAbsent(
+                            Packages.resolvedAt(member, byFolder), root -> new ArrayList<>())
+                    .add(member);
+        }
+        together.forEach(
+                (root, all) -> {
+                    if (!Files.isRegularFile(root.directory().resolve(LOCK))
+                            && SqliteDownload.happens(root.content())) {
+                        sqliteUnlocked(root, all);
+                    }
+                });
+    }
+
+    private void read(Packages.Member member) {
         for (Packages.Dependency one : member.dependencies()) {
             String dependency = one.name().getValue();
             Node hosted = addressOf(YamlText.get(one.source(), "hosted"));
@@ -78,7 +103,7 @@ final class PackageHosts {
     }
 
     private void lock(Packages.Member member) {
-        Path file = member.directory().resolve("pubspec.lock");
+        Path file = member.directory().resolve(LOCK);
         if (BoundedFile.unreadable(file, BoundedFile.LOCK)) {
             unplaced.add(new Unplaced("not read: too large or not readable", places.of(file, 1)));
         }
@@ -116,18 +141,75 @@ final class PackageHosts {
 
     private void sqlite(Path file, Node locked, Packages.Member member) {
         Node version = YamlText.get(locked, "version");
-        if (version == null
-                || !SqliteDownload.happens(YamlText.scalar(version), member.content())) {
+        if (version != null
+                && SqliteDownload.hasHook(YamlText.scalar(version))
+                && SqliteDownload.happens(member.content())) {
+            sqliteHosts(places.of(file, YamlText.line(version)), member);
+        }
+    }
+
+    // Without a lock file: pub takes the newest version a range allows, and an override anywhere in
+    // a workspace in the place of every range.
+    private void sqliteUnlocked(Packages.Member root, List<Packages.Member> together) {
+        Map<String, Packages.Dependency> overridden = new HashMap<>();
+        together.forEach(
+                one -> one.overridden().forEach(o -> overridden.put(o.name().getValue(), o)));
+        for (Packages.Member member : together) {
+            for (Packages.Dependency asked : member.dependencies()) {
+                String name = asked.name().getValue();
+                if (!SqliteDownload.FIRST.containsKey(name)) {
+                    continue;
+                }
+                // What it says of sqlite3 itself holds, whichever package brings it.
+                String decides =
+                        overridden.containsKey(SqliteDownload.PACKAGE)
+                                ? SqliteDownload.PACKAGE
+                                : name;
+                sqliteAsked(decides, overridden.getOrDefault(decides, asked), root);
+            }
+        }
+    }
+
+    private void sqliteAsked(String name, Packages.Dependency one, Packages.Member root) {
+        // One in a folder is read where it lies.
+        if (YamlText.get(one.source(), "path") != null) {
             return;
         }
+        Place at = places.of(one.file(), YamlText.line(one.name()));
+        Optional<SdkRange> range = range(one.source());
+        if (range.isEmpty()) {
+            unplaced.add(
+                    new Unplaced(
+                            "the version asked of the package "
+                                    + name
+                                    + " cannot be read, so whether it brings a sqlite3 that"
+                                    + " downloads its library when the app is built is not known",
+                            at));
+        } else if (range.get().reaches(Objects.requireNonNull(SqliteDownload.FIRST.get(name)))) {
+            sqliteHosts(at, root);
+        }
+    }
+
+    // A package without a version is asked in any; one from git has the version its commit says.
+    private static Optional<SdkRange> range(Node source) {
+        Node version = source instanceof ScalarNode ? source : YamlText.get(source, "version");
+        String text = YamlText.scalar(version);
+        if (text == null || text.isBlank()) {
+            return YamlText.get(source, "git") == null
+                    ? Optional.of(SdkRange.ANY)
+                    : Optional.empty();
+        }
+        return SdkRange.parse(text);
+    }
+
+    private void sqliteHosts(Place asked, Packages.Member settings) {
         String note = "the package sqlite3 downloads its library from it when the app is built";
-        Node server = SqliteDownload.server(member.content());
+        Node server = SqliteDownload.server(settings.content());
         if (server == null) {
-            Place at = places.of(file, YamlText.line(version));
-            RELEASES.forEach(host -> add(host, at, note));
+            RELEASES.forEach(host -> add(host, asked, note));
             return;
         }
-        Place at = places.of(member.pubspec(), YamlText.line(server));
+        Place at = places.of(settings.pubspec(), YamlText.line(server));
         String host =
                 Optional.ofNullable(YamlText.scalar(server))
                         .flatMap(HostUrl::parse)

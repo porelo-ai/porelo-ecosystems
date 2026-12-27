@@ -1,0 +1,2 @@
+title: The Flutter adapter names the hosts `sqlite3` downloads its library from also in a checkout without a `pubspec.lock`, when a pubspec asks for `sqlite3` or a package known to bring it, such as `drift` or `sqflite_common_ffi`, in a version that does.
+type: added

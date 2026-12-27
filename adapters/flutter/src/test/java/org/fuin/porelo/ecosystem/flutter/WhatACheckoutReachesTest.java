@@ -333,4 +333,123 @@ class WhatACheckoutReachesTest {
                 .singleElement()
                 .satisfies(one -> assertThat(one.note()).contains("Android SDK"));
     }
+
+    private List<String> hostsAsking(String pubspec) throws IOException {
+        f.file("pubspec.yaml", pubspec);
+        return hosts();
+    }
+
+    private List<String> hosts() {
+        return f.detect().findings().stream()
+                .filter(one -> one.key().startsWith("host.") && !one.value().equals("pub.dev"))
+                .map(one -> one.value() + " " + one.file() + ":" + one.line())
+                .toList();
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            textBlock =
+                    """
+                    sqflite_common_ffi: ^2.4.0           | 2
+                    sqflite_common_ffi: ^2.3.4+4         | 2
+                    sqflite_common_ffi: '>=2.0.0 <2.4.0' | 0
+                    sqflite_common_ffi: 2.3.6            | 0
+                    sqflite_common_ffi:                  | 2
+                    sqflite_common_ffi: any              | 2
+                    sqlite3: ^2.9.0                      | 0
+                    sqlite3: '>=2.4.0 <4.0.0'            | 2
+                    drift: {version: ^2.32.0}            | 2
+                    drift_flutter: ^0.2.0                | 0
+                    drift: {path: ../drift}              | 0
+                    sqflite: ^2.4.0                      | 0
+                    """)
+    void withoutALockFileTheRangeOfAPackageTellsWhetherSqliteIsDownloaded(String one, int hosts)
+            throws IOException {
+        List<String> found = hostsAsking(pubspec("^3.4.0") + "dev_dependencies:\n  " + one + "\n");
+
+        assertThat(found)
+                .as("hosts with %s, at its line", one)
+                .isEqualTo(
+                        hosts == 0
+                                ? List.of()
+                                : List.of(
+                                        "github.com pubspec.yaml:5",
+                                        "release-assets.githubusercontent.com pubspec.yaml:5"));
+        assertThat(f.detect().unplaced()).as("nothing went unread").isEmpty();
+    }
+
+    @Test
+    void anOverrideTellsTheVersionInThePlaceOfTheRange() throws IOException {
+        assertThat(
+                        hostsAsking(
+                                pubspec("^3.4.0")
+                                        + "dependencies:\n  drift: ^2.32.0\n"
+                                        + "dependency_overrides:\n  drift: 2.20.0\n"))
+                .as("the version pub takes has none")
+                .isEmpty();
+    }
+
+    @Test
+    void theSettingsForSqliteCountWithoutALockFileToo() throws IOException {
+        String asks = pubspec("^3.4.0") + "dependencies:\n  drift: ^2.32.0\n" + SQLITE_HOOK;
+
+        assertThat(hostsAsking(asks + "source: system\n")).as("the system's own").isEmpty();
+        assertThat(hostsAsking(asks + "url_pattern: https://files.example.org/$FILENAME\n"))
+                .as("the project's own server")
+                .containsExactly("files.example.org pubspec.yaml:9");
+    }
+
+    @Test
+    void aRangeThatCannotBeReadIsNoted() throws IOException {
+        for (String range : List.of("two", "{git: https://github.com/simolus3/drift.git}")) {
+            f.file("pubspec.yaml", pubspec("^3.4.0") + "dependencies:\n  drift: " + range + "\n");
+
+            assertThat(f.detect().unplaced())
+                    .as("drift: %s", range)
+                    .singleElement()
+                    .satisfies(one -> assertThat(one.line()).as("its line").isEqualTo(5))
+                    .satisfies(one -> assertThat(one.note()).contains("drift", "sqlite3"));
+        }
+    }
+
+    /** Harm prevented: hosts are opened for a version the workspace's lock file rules out. */
+    @Test
+    void aWorkspacesLockFileAndSettingsCountForItsPackages() throws IOException {
+        String workspace = pubspec("^3.6.0") + "workspace:\n  - packages/a\n";
+        f.file("pubspec.yaml", workspace)
+                .file(
+                        "packages/a/pubspec.yaml",
+                        pubspec("^3.6.0")
+                                + "resolution: workspace\ndependencies:\n  drift: ^2.20.0\n");
+        assertThat(hosts())
+                .as("without a lock file, at the package's line")
+                .containsExactly(
+                        "github.com packages/a/pubspec.yaml:6",
+                        "release-assets.githubusercontent.com packages/a/pubspec.yaml:6");
+
+        f.file("pubspec.yaml", workspace + SQLITE_HOOK + "source: system\n");
+        assertThat(hosts()).as("the root's settings").isEmpty();
+
+        f.file("pubspec.yaml", workspace)
+                .file("pubspec.lock", "packages:\n  sqlite3:\n    version: \"2.9.4\"\n");
+        assertThat(hosts()).as("the root's lock file").isEmpty();
+    }
+
+    /** Harm prevented: hosts are opened for a version an override of the workspace's rules out. */
+    @Test
+    void anOverrideAnywhereInAWorkspaceCountsForAllItsPackages() throws IOException {
+        String drift = "resolution: workspace\ndependencies:\n  drift: ^2.32.0\n";
+        for (String override : List.of("drift: 2.20.0", "sqlite3: 2.9.4")) {
+            f.file(
+                            "pubspec.yaml",
+                            pubspec("^3.6.0")
+                                    + "workspace:\n  - packages/a\ndependency_overrides:\n  "
+                                    + override
+                                    + "\n")
+                    .file("packages/a/pubspec.yaml", pubspec("^3.6.0") + drift);
+
+            assertThat(hosts()).as("with %s at the root", override).isEmpty();
+        }
+    }
 }

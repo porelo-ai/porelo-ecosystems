@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The stable SDK versions a pubspec's constraint allows, as pub reads it.
+ * The stable versions of an SDK or a package a pubspec's constraint allows, as pub reads it.
  *
  * @param from the lowest, or null for any
  * @param fromIncluded whether the lowest is allowed itself
@@ -20,9 +20,12 @@ record SdkRange(
         boolean toIncluded) {
     static final SdkRange ANY = new SdkRange(null, false, null, false);
 
-    // One comparison; a pre-release's suffix is dropped, as only stable versions are ever chosen.
+    // One comparison; a pre-release's suffix is dropped, as only stable versions are ever chosen,
+    // and so is a build number, which follows the version without one.
     private static final Pattern PART =
-            Pattern.compile("\\s*(\\^|>=|<=|>|<|)\\s*(\\d+\\.\\d+\\.\\d+)(-[0-9A-Za-z.-]+)?");
+            Pattern.compile(
+                    "\\s*(\\^|>=|<=|>|<|)\\s*(\\d+\\.\\d+\\.\\d+)(-[0-9A-Za-z.-]+)?"
+                            + "(\\+[0-9A-Za-z.-]+)?");
 
     /** Reads a constraint, or answers empty when it is none. */
     static Optional<SdkRange> parse(String text) {
@@ -43,20 +46,27 @@ record SdkRange(
             if (version.isEmpty()) {
                 return Optional.empty();
             }
-            all = all.and(comparison(part.group(1), version.get(), part.group(3) != null));
+            all =
+                    all.and(
+                            comparison(
+                                    part.group(1),
+                                    version.get(),
+                                    part.group(3) != null,
+                                    part.group(4) != null));
             rest = rest.substring(part.end()).strip();
         }
         return Optional.of(all);
     }
 
-    private static SdkRange comparison(String sign, SdkVersion version, boolean preRelease) {
+    private static SdkRange comparison(
+            String sign, SdkVersion version, boolean preRelease, boolean build) {
         return switch (sign) {
             case "^" -> new SdkRange(version, true, nextBreaking(version), false);
             case ">=" -> new SdkRange(version, true, null, false);
             // The stable release follows its own pre-releases.
             case ">" -> new SdkRange(version, preRelease, null, false);
             case "<=" -> new SdkRange(null, false, version, !preRelease);
-            case "<" -> new SdkRange(null, false, version, false);
+            case "<" -> new SdkRange(null, false, version, build && !preRelease);
             default -> new SdkRange(version, !preRelease, version, !preRelease);
         };
     }
@@ -135,6 +145,11 @@ record SdkRange(
         }
         int order = from.compareTo(to);
         return order > 0 || order == 0 && !(fromIncluded && toIncluded);
+    }
+
+    /** Whether it allows this version or any later one. */
+    boolean reaches(SdkVersion version) {
+        return !and(new SdkRange(version, true, null, false)).isEmpty();
     }
 
     /** Whether a version meets the constraint. */

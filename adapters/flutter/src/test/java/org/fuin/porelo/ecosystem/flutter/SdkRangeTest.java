@@ -20,6 +20,8 @@ class SdkRangeTest {
         "3.24.0, 3.24.1, false",
         ">=3.8.0-0 <4.0.0, 3.8.0, true",
         "any, 1.0.0, true",
+        "^2.3.4+4, 2.4.0, true",
+        ">=2.0.0+1 <2.4.0+2, 2.4.0, true",
     })
     void allows(String range, String version, boolean allowed) {
         SdkRange read = SdkRange.parse(range).orElseThrow();

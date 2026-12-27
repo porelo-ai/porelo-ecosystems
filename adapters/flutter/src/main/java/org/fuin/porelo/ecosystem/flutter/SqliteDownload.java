@@ -1,5 +1,6 @@
 package org.fuin.porelo.ecosystem.flutter;
 
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -8,11 +9,31 @@ import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.nodes.Node;
 
 /**
- * Whether the package sqlite3 downloads its library while the app is built, which no lock file
- * says: since version 3 its build hook does, unless the pubspec takes the library from elsewhere.
+ * Whether the package sqlite3 downloads its library while the app is built, which no file says:
+ * since version 3 its build hook does, unless the pubspec takes the library from elsewhere.
  */
 final class SqliteDownload {
     static final String PACKAGE = "sqlite3";
+
+    /** The first version of each package known that brings a sqlite3 with that hook. */
+    static final Map<String, SdkVersion> FIRST =
+            Map.of(
+                    PACKAGE,
+                    new SdkVersion(3, 0, 0),
+                    "sqflite_common_ffi",
+                    new SdkVersion(2, 4, 0),
+                    "sqflite_common_ffi_web",
+                    new SdkVersion(1, 1, 0),
+                    "drift",
+                    new SdkVersion(2, 32, 0),
+                    "drift_dev",
+                    new SdkVersion(2, 32, 0),
+                    "drift_flutter",
+                    new SdkVersion(0, 3, 0),
+                    "sqlite_async",
+                    new SdkVersion(0, 14, 0),
+                    "powersync",
+                    new SdkVersion(2, 0, 0));
 
     private static final int FIRST_WITH_A_HOOK = 3;
     private static final Pattern MAJOR = Pattern.compile("(\\d{1,6})\\..*");
@@ -21,12 +42,14 @@ final class SqliteDownload {
 
     private SqliteDownload() {}
 
-    /** Whether a build for Linux downloads it, by its locked version and the pubspec beside. */
-    static boolean happens(@Nullable String version, Node pubspec) {
+    /** Whether a locked version has the hook. */
+    static boolean hasHook(@Nullable String version) {
         Matcher major = MAJOR.matcher(version == null ? "" : version);
-        if (!major.matches() || Integer.parseInt(major.group(1)) < FIRST_WITH_A_HOOK) {
-            return false;
-        }
+        return major.matches() && Integer.parseInt(major.group(1)) >= FIRST_WITH_A_HOOK;
+    }
+
+    /** Whether the hook downloads the library in a build for Linux, by the pubspec's settings. */
+    static boolean happens(Node pubspec) {
         Node source = setting(pubspec, "source");
         // Written alone or for each system.
         if (YamlText.scalar(source) == null) {

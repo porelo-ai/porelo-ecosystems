@@ -22,8 +22,8 @@ record FlutterNeeds(List<Finding> findings, List<Unplaced> unplaced) {
         PackageHosts hosts = new PackageHosts(places, tokens);
         for (Packages.Member member : packages.members()) {
             sdk.read(member);
-            hosts.read(member);
         }
+        hosts.read(packages.members());
         List<Finding> findings = new ArrayList<>(sdk.findings());
         List<Unplaced> unplaced = new ArrayList<>(notRead(packages, places));
         if (sdk.needsFlutter()) {

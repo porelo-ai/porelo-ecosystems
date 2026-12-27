@@ -7,7 +7,7 @@ Dart.
 
 | File | What for |
 |---|---|
-| `pubspec.yaml`, of every package of the workspace | Flutter or Dart, and the packages |
+| `pubspec.yaml`, of every package of the workspace | Flutter or Dart, and the packages; without a `pubspec.lock`, whether one brings a `sqlite3` that downloads its library |
 | `pubspec_overrides.yaml`, `pubspec.lock` | the hosts packages come from |
 | `melos.yaml` | which packages belong to the workspace |
 | `.fvmrc`, `.fvm/fvm_config.json`, `.tool-versions` | the version a developer uses |

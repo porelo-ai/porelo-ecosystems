@@ -49,13 +49,17 @@ final class Packages {
         List<Dependency> dependencies() {
             List<Dependency> all = new ArrayList<>(section("dependencies", content, pubspec));
             all.addAll(section("dev_dependencies", content, pubspec));
-            String overridden = "dependency_overrides";
-            // Pub reads the overrides of the one file or the other, never both.
-            all.addAll(
-                    YamlText.get(overrides, overridden) == null
-                            ? section(overridden, content, pubspec)
-                            : section(overridden, overrides, directory.resolve(OVERRIDES)));
+            all.addAll(overridden());
             return all;
+        }
+
+        /** What it overrides, for its whole workspace. */
+        List<Dependency> overridden() {
+            String name = "dependency_overrides";
+            // Pub reads the overrides of the one file or the other, never both.
+            return YamlText.get(overrides, name) == null
+                    ? section(name, content, pubspec)
+                    : section(name, overrides, directory.resolve(OVERRIDES));
         }
 
         private static List<Dependency> section(String name, @Nullable Node in, Path file) {
@@ -63,6 +67,29 @@ final class Packages {
                     .map(one -> new Dependency(one.getKey(), one.getValue(), file))
                     .toList();
         }
+    }
+
+    /**
+     * The package whose lock file and settings count for a member: its workspace's root, if any.
+     *
+     * @param members all of the checkout's by their folder
+     */
+    static Member resolvedAt(Member member, Map<Path, Member> members) {
+        if (isInWorkspace(member)) {
+            for (Path up = member.directory().getParent(); up != null; up = up.getParent()) {
+                Member one = members.get(up);
+                if (one != null
+                        && YamlText.get(one.content(), "workspace") != null
+                        && !isInWorkspace(one)) {
+                    return one;
+                }
+            }
+        }
+        return member;
+    }
+
+    private static boolean isInWorkspace(Member member) {
+        return "workspace".equals(YamlText.scalar(YamlText.get(member.content(), "resolution")));
     }
 
     /** What could not be read, at the line that names it, or 0 for a folder. */
