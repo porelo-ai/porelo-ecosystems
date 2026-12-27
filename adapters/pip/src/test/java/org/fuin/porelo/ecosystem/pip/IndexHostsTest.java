@@ -318,4 +318,75 @@ class IndexHostsTest {
         assertThat(c.one("host.index.example.org").file()).as("where").isEqualTo("uv.toml");
         assertThat(c.one("uv.version").value()).as("the version uv holds to").isEqualTo("==0.2.2");
     }
+
+    /** Harm prevented: a build waits minutes for an index the draft never mentioned. */
+    @Test
+    void anIndexAToxIniSetsIsNamedAtItsLine() throws IOException {
+        c.write("requirements.txt", "")
+                .write(
+                        "tox.ini",
+                        """
+                        [tox]
+                        set_env = PIP_INDEX_URL=https://tox.example.org/simple
+                        [testenv]
+                        setenv =
+                            MY_PIP_INDEX_URL = https://my.example.org/simple
+                            # why
+                            PIP_EXTRA_INDEX_URL=https://extra.example.org/simple
+                            py312,py313: PIP_FIND_LINKS = https://links.example.org/l
+                            DOCS_URL = https://docs.example.org
+                        [testenv:lint]
+                        set_env = PIP_INDEX_URL=https://lint.example.org/simple
+                        """);
+
+        assertThat(c.keys().stream().filter(key -> key.endsWith(".example.org")))
+                .as("those pip reads in an environment of tox's, and no other")
+                .containsExactlyInAnyOrder(
+                        "host.extra.example.org",
+                        "host.links.example.org",
+                        "host.lint.example.org");
+        assertThat(c.one("host.extra.example.org").file()).as("its file").isEqualTo("tox.ini");
+        assertThat(c.one("host.extra.example.org").line()).as("its line").isEqualTo(7);
+    }
+
+    /** Harm prevented: the same, and nobody hears that the address went unread. */
+    @Test
+    void anAddressThatStandsWholeInAVariableIsSaidAtItsLine() throws IOException {
+        c.write(
+                "requirements.txt",
+                """
+                --index-url ${INDEX_URL}
+                --extra-index-url=${EXTRA}/simple
+                -f "${LINKS}"
+                --find-links ./wheels
+                -r ${MORE}.txt
+                """);
+
+        assertThat(c.leftOutAt("requirements.txt"))
+                .as("the two indexes and the links, and no local folder")
+                .filteredOn(one -> one.note().contains("in a variable"))
+                .extracting(Unplaced::line)
+                .containsExactly(1, 2, 3);
+    }
+
+    /** Harm prevented: a build stops at an index of tox's, and nobody hears that it went unread. */
+    @Test
+    void anAddressAToxIniTakesFromElsewhereIsSaidAtItsLine() throws IOException {
+        c.write("requirements.txt", "")
+                .write(
+                        "tox.ini",
+                        """
+                        [testenv]
+                        set_env =
+                            PIP_INDEX_URL = {[vars]index_url}
+                            PIP_EXTRA_INDEX_URL = {env:EXTRA}
+                            PIP_FIND_LINKS = {toxinidir}/wheels
+                        """);
+
+        assertThat(c.leftOutAt("tox.ini"))
+                .as("the two indexes, and no local folder")
+                .filteredOn(one -> one.note().contains("in a variable"))
+                .extracting(Unplaced::line)
+                .containsExactly(3, 4);
+    }
 }

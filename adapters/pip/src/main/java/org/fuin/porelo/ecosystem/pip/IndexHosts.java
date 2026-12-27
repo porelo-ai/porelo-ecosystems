@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.fuin.porelo.ecosystem.pip.ProjectFile.Written;
@@ -47,6 +48,15 @@ final class IndexHosts {
                     "^\\s*[A-Za-z0-9][A-Za-z0-9._-]*\\s*(?:\\[[^\\]]*\\]\\s*)?@"
                             + "\\s*(?:[a-z]+\\+)?(?:(?:https?|ssh|git)://|[\\w.-]+@)");
 
+    // A line of set_env in a tox.ini, behind a condition such as "py312:" or without one.
+    private static final Pattern TOX_VARIABLE =
+            Pattern.compile(
+                    "(?:[^=]*:)?\\s*(PIP_INDEX_URL|PIP_EXTRA_INDEX_URL|PIP_FIND_LINKS)"
+                            + "\\s*=(.*)");
+
+    // Taken from another section or the environment; {toxinidir} and the like begin a folder.
+    private static final Pattern TOX_SUBSTITUTE = Pattern.compile("\\{(?:\\[|env:).*");
+
     // pip asks such a file at the index itself, past the broker that adds the login.
     private static final String FILES_BY_FULL_ADDRESS =
             "; an install may fail if the index names its files by its full address";
@@ -83,6 +93,7 @@ final class IndexHosts {
                 .filter(one -> UV_ADDRESSES.contains(one.path().getFirst()))
                 .forEach(one -> ofTool(uvToml, one));
         setupFile();
+        toxFile();
         LOCKS.forEach(this::lock);
         pipenvsLock();
         boolean replaced = settings(settings, uv);
@@ -107,6 +118,31 @@ final class IndexHosts {
                         setup.value("options", "install_requires").stream(),
                         setup.values("options.extras_require").stream())
                 .forEach(one -> hosts(one.text(), file, one.number(), ""));
+    }
+
+    private void toxFile() {
+        Path file = reading.checkout().resolve("tox.ini");
+        IniFile tox = IniFile.parse(reading.text(file, BoundedFile.BY_HAND).orElse(""));
+        for (String section : tox.sections()) {
+            if (!section.equals("testenv") && !section.startsWith("testenv:")) {
+                continue;
+            }
+            // The second is its older name.
+            for (String name : List.of("set_env", "setenv")) {
+                for (IniFile.Line line : tox.value(section, name)) {
+                    Matcher variable = TOX_VARIABLE.matcher(line.text());
+                    if (variable.matches()) {
+                        String index = variable.group(1).endsWith("INDEX_URL") ? BY_PIP : "";
+                        String value = variable.group(2).strip();
+                        if (TOX_SUBSTITUTE.matcher(value).matches()
+                                && WebAddress.in(value).isEmpty()) {
+                            reading.hidden(file, line.number(), RequirementsFiles.IN_A_VARIABLE);
+                        }
+                        hosts(value, file, line.number(), index);
+                    }
+                }
+            }
+        }
     }
 
     private void projectFile() {

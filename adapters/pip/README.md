@@ -1,6 +1,6 @@
 # pip
 
-The pip adapter of Porelo, a native executable found at run time over the contract. It recognizes what a Python checkout needs, from `pyproject.toml`, `uv.toml`, `setup.cfg`, the requirements files, `.python-version`, the locks, the workflows' `setup-python` and pip's own settings, offline and without running any of its code, `setup.py` among it: Python, uv, make and a compiler, and the hosts an installation reaches, each with its file and line. For a task it writes the `pip.conf` that reaches the person's indexes through the broker.
+The pip adapter of Porelo, a native executable found at run time over the contract. It recognizes what a Python checkout needs, from `pyproject.toml`, `uv.toml`, `setup.cfg`, the requirements files, `tox.ini`, `.python-version`, the locks, the workflows' `setup-python` and pip's own settings, offline and without running any of its code, `setup.py` among it: Python, uv, make and a compiler, and the hosts an installation reaches, each with its file and line. For a task it writes the `pip.conf` that reaches the person's indexes through the broker.
 
 `./mvnw -s settings.xml -Pnative verify` builds the executable and its `.deb` and `.rpm`, and tests it. `porelo-ecosystem-pip` depends on Porelo, and Porelo only recommends it, so it can be left out or removed.
 

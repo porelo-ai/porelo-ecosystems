@@ -11,6 +11,7 @@ It runs no Python: `setup.py` is only named.
 | `.python-version` | the Python a developer uses |
 | `.github/workflows/` | the Python the project tests with, from `actions/setup-python` |
 | `*requirements*.txt`, `requirements/*.txt` and the files they include | the indexes and hosts packages come from |
+| `tox.ini` | the indexes `set_env` gives pip, as `PIP_INDEX_URL`, `PIP_EXTRA_INDEX_URL` and `PIP_FIND_LINKS` |
 | `uv.lock` | uv; the hosts packages come from |
 | `uv.toml` | uv's version and indexes |
 | `poetry.lock`, `pdm.lock`, `pylock.toml`, `Pipfile.lock` | the hosts packages come from |
@@ -125,6 +126,7 @@ It says so, with the file and, where there is one, the line. You then add what i
 |---|---|
 | what only `setup.py` asks for | it is code, and it is not run |
 | tox, nox, Poetry, PDM and pipenv | they are not installed; `pip install` puts them into the task |
+| an index or a `--find-links` address of a requirements file or a `tox.ini` that stands whole in a variable | it is not looked up |
 | a build that compiles Rust | Rust is not installed |
 | an index that wants a login the task's tool cannot be given yet | installing from it does not work in a task |
 

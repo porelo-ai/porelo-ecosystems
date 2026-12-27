@@ -20,12 +20,19 @@ import org.fuin.porelo.ecosystem.shared.Workflows;
 
 /** The addresses a checkout's requirements files name, those files they name in turn too. */
 final class RequirementsFiles {
+    /** Said of an address that stands whole in a variable. */
+    static final String IN_A_VARIABLE = "names an address in a variable, which is not read";
+
     private static final Pattern OPTION =
             Pattern.compile(
                     "(?:^|\\s)(?:(--index-url|--extra-index-url|--find-links|--requirement"
                             + "|--constraint|--editable)(?:=|\\s+)|(-[ifrce])\\s*)(\\S+)");
     private static final Set<String> INDEX = Set.of("-i", "--index-url", "--extra-index-url");
     private static final Set<String> FILE = Set.of("-r", "--requirement", "-c", "--constraint");
+
+    private static final Set<String> LINKS = Set.of("-f", "--find-links");
+    // As pip takes one from the environment, in capitals alone.
+    private static final Pattern VARIABLE = Pattern.compile("\\$\\{[A-Z0-9_]+\\}.*");
 
     private final Reading reading;
     private final List<Named> named = new ArrayList<>();
@@ -129,7 +136,13 @@ final class RequirementsFiles {
                                     + " is not known");
                 }
             } else {
-                add(file, line, value, INDEX.contains(name));
+                boolean index = INDEX.contains(name);
+                if ((index || LINKS.contains(name))
+                        && VARIABLE.matcher(value).matches()
+                        && WebAddress.in(value).isEmpty()) {
+                    reading.hidden(file, line, IN_A_VARIABLE);
+                }
+                add(file, line, value, index);
             }
         }
     }

@@ -3,19 +3,20 @@ package org.fuin.porelo.ecosystem.pip;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 /**
- * A {@code setup.cfg} or {@code pip.conf} as Python's {@code configparser} reads it: a value goes
- * on in the lines indented deeper than its name.
+ * A {@code setup.cfg}, {@code pip.conf} or {@code tox.ini} as Python's {@code configparser} reads
+ * it: a value goes on in the lines indented deeper than its name.
  */
 final class IniFile {
     /** A line of a value, without the blanks around it. */
     record Line(String text, int number) {}
 
-    private final Map<String, Map<String, List<Line>>> sections = new HashMap<>();
+    private final Map<String, Map<String, List<Line>>> sections = new LinkedHashMap<>();
 
     private IniFile() {}
 
@@ -71,6 +72,11 @@ final class IniFile {
                 .flatMap(List::stream)
                 .sorted(Comparator.comparingInt(Line::number))
                 .toList();
+    }
+
+    /** The names of the sections, in the file's order. */
+    List<String> sections() {
+        return List.copyOf(sections.keySet());
     }
 
     boolean holds(String section) {
