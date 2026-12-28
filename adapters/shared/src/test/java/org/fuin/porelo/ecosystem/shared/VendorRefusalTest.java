@@ -64,7 +64,8 @@ class VendorRefusalTest {
                 new VendorHttp(
                         "porelo-ecosystem-test",
                         proxies,
-                        LimitFactors.DEFAULT,
+                        // One try: what is tried again is VendorRetryTest's.
+                        LimitFactors.parse("retries=0.1"),
                         Set.of("http", "https"),
                         HttpObserver.NONE)) {
             return catchThrowableOfType(ToolUnavailable.class, () -> http.answer(ROUTE, uri));

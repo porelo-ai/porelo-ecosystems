@@ -25,6 +25,11 @@ final class Coming {
         };
     }
 
+    /** How much of the body came, the part that broke its bound included. */
+    long bytes() {
+        return bytes.get();
+    }
+
     /** Tells of the answer, when one came, and that it is over. */
     void tell(Observed observed) {
         HttpResponse.ResponseInfo came = answer;

@@ -3,14 +3,13 @@ package org.fuin.porelo.ecosystem.shared;
 import java.io.IOException;
 import java.net.http.HttpHeaders;
 import java.nio.charset.StandardCharsets;
-import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import org.fuin.porelo.forge.http.RateLimit;
+import org.fuin.porelo.forge.http.Retry;
 import org.jspecify.annotations.Nullable;
 
 /** A vendor answered a request with another status than 200, kept with what it said. */
@@ -18,8 +17,10 @@ public final class VendorRefused extends IOException {
     private static final long serialVersionUID = 1L;
 
     static final int NOT_FOUND = 404;
+    private static final int FORBIDDEN = 403;
+    private static final int TOO_MANY = 429;
+    private static final int SERVER_ERROR = 500;
     private static final int MOST_TEXT = 200;
-    private static final Pattern SECONDS = Pattern.compile("\\d{1,9}");
     // Controls, format characters and line separators: the text goes into a draft a person reads.
     private static final Pattern UNSHOWN = Pattern.compile("[\\p{C}\\p{Z}]+");
 
@@ -51,13 +52,16 @@ public final class VendorRefused extends IOException {
             Instant now,
             Predicate<String> unsaid) {
         String said = shown(words(headers, new String(body, StandardCharsets.UTF_8)));
-        Duration wait = wait(headers, now).orElse(null);
+        RateLimit limit = RateLimit.read(headers, now);
+        Duration wait = limit == null ? null : limit.delay(now);
         return new VendorRefused(
                 host
                         + " answered "
                         + status
                         + (said.isEmpty() || unsaid.test(said) ? "" : ": " + said)
-                        + (wait == null ? "" : "; asked to wait " + wait.toSeconds() + " s"),
+                        + (wait == null || wait.isZero()
+                                ? ""
+                                : "; asked to wait " + wait.toSeconds() + " s"),
                 status,
                 wait);
     }
@@ -67,9 +71,28 @@ public final class VendorRefused extends IOException {
         return status;
     }
 
+    /**
+     * Whether it may be asked again: after a server error, or a rate limit that names its wait. A
+     * limit without one lasts longer than a call.
+     */
+    Retry.Again again() {
+        boolean limited = status == TOO_MANY || status == FORBIDDEN;
+        if (status < SERVER_ERROR && !(limited && wait != null)) {
+            return Retry.Again.NO;
+        }
+        return wait == null ? Retry.Again.YES : Retry.Again.after(wait);
+    }
+
+    /** The same with more words at the end of its message. */
+    VendorRefused with(String words) {
+        VendorRefused more = new VendorRefused(getMessage() + words, status, wait);
+        more.initCause(this);
+        return more;
+    }
+
     /** How long it asked to wait before it is asked again, if it did. */
     Optional<Duration> asksToWait() {
-        return Optional.ofNullable(wait);
+        return Optional.ofNullable(wait).filter(Duration::isPositive);
     }
 
     // A page of HTML says nothing that fits a line.
@@ -96,35 +119,5 @@ public final class VendorRefused extends IOException {
         return line.codePointCount(0, line.length()) <= MOST_TEXT
                 ? line
                 : line.substring(0, line.offsetByCodePoints(0, MOST_TEXT)) + "...";
-    }
-
-    // GitHub sends Retry-After, or only when its limit starts anew.
-    private static Optional<Duration> wait(HttpHeaders headers, Instant now) {
-        Optional<String> after = headers.firstValue("Retry-After").map(String::strip);
-        if (after.isPresent()) {
-            return SECONDS.matcher(after.get()).matches()
-                    ? Optional.of(Duration.ofSeconds(Long.parseLong(after.get())))
-                    : date(after.get()).flatMap(until -> from(now, until));
-        }
-        if (!headers.firstValue("x-ratelimit-remaining").orElse("").strip().equals("0")) {
-            return Optional.empty();
-        }
-        return headers.firstValue("x-ratelimit-reset")
-                .map(String::strip)
-                .filter(reset -> reset.matches("\\d{1,11}"))
-                .flatMap(reset -> from(now, Instant.ofEpochSecond(Long.parseLong(reset))));
-    }
-
-    private static Optional<Instant> date(String written) {
-        try {
-            return Optional.of(
-                    ZonedDateTime.parse(written, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant());
-        } catch (DateTimeException e) {
-            return Optional.empty();
-        }
-    }
-
-    private static Optional<Duration> from(Instant now, Instant until) {
-        return until.isAfter(now) ? Optional.of(Duration.between(now, until)) : Optional.empty();
     }
 }

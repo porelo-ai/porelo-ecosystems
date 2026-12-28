@@ -1,0 +1,2 @@
+title: The adapters ask a tool's vendor again, up to four times, after a lost connection, a server error or a rate limit, and answer before Porelo stops waiting, so the tools already found stay. The note of a tool that was not found says how often its vendor was asked, how long that took and what it answered last.
+type: changed

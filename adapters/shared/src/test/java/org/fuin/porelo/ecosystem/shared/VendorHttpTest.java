@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import org.fuin.porelo.ecosystem.api.EcosystemProtocol;
 import org.fuin.porelo.forge.http.HttpObserver;
 import org.fuin.porelo.forge.http.Route;
 import org.fuin.porelo.wire.LimitFactors;
@@ -256,12 +257,25 @@ class VendorHttpTest {
                     .as("the requests after the slow one were answered")
                     .isPositive();
             assertThat(took)
-                    .as("a tenth of the 20 s a call's requests share, not all of them")
-                    .isGreaterThanOrEqualTo(Duration.ofSeconds(2))
+                    .as("a tenth of the 18 s a call's requests share, not all of them")
+                    .isGreaterThanOrEqualTo(Duration.ofMillis(1800))
                     .isLessThan(Duration.ofSeconds(6));
         } finally {
             server.stop(0);
         }
+    }
+
+    /** Harm prevented: Porelo stops waiting first and drops the tools already found. */
+    @ParameterizedTest
+    @ValueSource(strings = {"services=0.1", "services=1", "services=3"})
+    void aCallsRequestsEndBeforePoreloStopsWaiting(String factors) {
+        LimitFactors limits = LimitFactors.parse(factors);
+        Duration porelo =
+                limits.services(Duration.ofSeconds(EcosystemProtocol.RESOLVE_CALL_SECONDS));
+
+        assertThat(VendorHttp.callLimit(limits))
+                .as("the time left to answer, a tenth of Porelo's limit")
+                .isEqualTo(porelo.minus(porelo.dividedBy(10)));
     }
 
     @Test

@@ -35,7 +35,7 @@ In place of `maven`: `gradle`, `npm`, `pip`, `flutter`.
 ## A short technical overview
 
 An adapter is a native executable of its own, found by Porelo at run time and spoken to over a contract; it reads
-files offline and asks the vendors once for the newest stable versions. [adapters](adapters/README.md) holds one module
+files offline and asks the vendors for the newest stable versions. [adapters](adapters/README.md) holds one module
 per build tool, and [How it works](doc/how-it-works.md) tells the steps and how to build one from this repository.
 See [AGENTS.md](AGENTS.md) for the conventions, [Contributing](CONTRIBUTING.md) for building and checking a change, and
 the [security policy](SECURITY.md).

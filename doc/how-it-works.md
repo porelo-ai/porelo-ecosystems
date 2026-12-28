@@ -27,8 +27,9 @@ Porelo refuses an adapter whose describe it does not speak, and calls no functio
 1. **Detect** reads the checkout and the person's own settings for the tool, offline, and returns what it found, each
    value with its file and line, and what it could not place. A value it cannot read without running code is unknown,
    with where it is set.
-2. **Resolve** asks each tool's vendor once for the exact version of what the project asks, and the archive's
-   checksum: the one step that asks anyone outside. Offline, or on a vendor's failure, the draft says unknown and names
+2. **Resolve** asks each tool's vendor for the exact version of what the project asks, and the archive's checksum: the
+   one step that asks anyone outside, and it asks again only after a lost connection, a server error or a rate limit,
+   within the call's time. Offline, or on a vendor's failure, the draft says unknown and names
    what was asked. A version open to a known flaw is not taken: for Java 25, no JDK open to CVE-2026-114938 goes into
    a task, neither the vendor's newest nor a JDK the checkout pins itself.
 3. **Offered credentials** are the repository credentials the person's own Maven settings hold, one offer per
