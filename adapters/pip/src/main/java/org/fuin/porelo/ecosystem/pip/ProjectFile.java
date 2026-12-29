@@ -65,6 +65,15 @@ final class ProjectFile {
         return at(path) != null;
     }
 
+    /** The names in a table; none where it is none. */
+    List<String> keys(String... path) {
+        return at(path) instanceof TomlTable table ? List.copyOf(table.keySet()) : List.of();
+    }
+
+    boolean isTrue(String... path) {
+        return Boolean.TRUE.equals(at(path));
+    }
+
     int line(String... path) {
         return holds(path) ? line(toml.inputPositionOf(List.of(path))) : 0;
     }

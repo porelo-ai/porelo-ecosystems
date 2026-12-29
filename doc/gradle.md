@@ -9,7 +9,8 @@ plugin and no build script: scripts are read as text, in Groovy and in Kotlin.
 |---|---|
 | `gradle/wrapper/gradle-wrapper.properties` | the Gradle version, and the host it comes from; `gradlew` beside it runs the build |
 | `settings.gradle`, `build.gradle` and their `.kts` forms, with included builds, `buildSrc` and convention plugins | the JDKs and the repositories |
-| `gradle/libs.versions.toml` | versions the scripts take from the catalog |
+| `gradle/libs.versions.toml` | versions, plugins and libraries the scripts take from the catalog |
+| Java files among the main sources, at most 5,000 | whether a program opens a Swing window |
 | `gradle/gradle-daemon-jvm.properties` | the JDK Gradle itself runs on |
 | `gradle.properties`, the project's and the one in your home folder's `.gradle` | Gradle's memory, from the project's file only; parts of repository addresses |
 | `init.gradle` and `init.d/` in your home folder's `.gradle`, also as `.kts` | your own repositories |
@@ -23,6 +24,7 @@ plugin and no build script: scripts are read as text, in Groovy and in Kotlin.
 | the hosts the build reaches, and those they redirect to | `egress.domains`, without the wrapper's host, since Gradle is in the image |
 | the `https` repositories given by their address | `tool_repositories` |
 | the memory of Gradle | nothing: Porelo shows it, and you set `limits.memory` if the default of 8 GB is too little |
+| a program with a window, or with pages | `view`, with `browser: true` for the pages |
 
 In a repository without a project of its own the file is `porelo.yml`, with the same lines.
 
@@ -139,6 +141,32 @@ Answer:
 ```text
 memory.gradle = 3g (gradle.properties)
 ```
+
+### A view of the program
+
+In `build.gradle`:
+
+```groovy
+plugins {
+  id 'application'
+  id 'org.openjfx.javafxplugin' version '0.1.0'
+}
+```
+
+Answer:
+
+```text
+browser = false (build.gradle)
+```
+
+- **A window counts only in a build that makes a program:** with the `application` plugin, a `mainClass` or a `Main-Class`.
+  It is JavaFX, or a main source that imports `javax.swing` and opens a `JFrame`. An IntelliJ plugin and a
+  `compose.desktop` block need no more.
+- **`browser = true`** comes from Vaadin and from a Spring Boot program with a starter for Thymeleaf, FreeMarker or Mustache,
+  or an `index.html` in a folder it serves, such as `static/` or `public/` of its resources. It wins over a window.
+- **A plugin named with `apply false`** counts only where a module applies it.
+- **Folders of examples, demos, tests, benchmarks and documentation do not count.** Where the signs leave a doubt nothing is
+  proposed: you then add `view` to `project.yml` yourself.
 
 ## What it cannot recognize
 

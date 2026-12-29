@@ -12,7 +12,7 @@ import org.tomlj.Toml;
 import org.tomlj.TomlParseResult;
 import org.tomlj.TomlTable;
 
-/** The versions and the plugins' ids of a version catalog, by the names scripts use. */
+/** The versions, libraries and plugins' ids of a version catalog, by the names scripts use. */
 final class Catalog {
     /** A value of the catalog and the line it stands on. */
     record Entry(String value, int line) {}
@@ -23,6 +23,7 @@ final class Catalog {
     private final Path file;
     private final Map<String, Entry> versions = new HashMap<>();
     private final Map<String, Entry> plugins = new HashMap<>();
+    private final Map<String, Entry> libraries = new HashMap<>();
     private final boolean broken;
 
     private Catalog(Path file) {
@@ -36,6 +37,7 @@ final class Catalog {
                 toml -> {
                     take(toml, "versions", versions, Catalog::version);
                     take(toml, "plugins", plugins, Catalog::pluginId);
+                    take(toml, "libraries", libraries, Catalog::module);
                 });
     }
 
@@ -61,6 +63,11 @@ final class Catalog {
     /** A plugin's id by the name a script gives it. */
     Optional<String> plugin(String accessor) {
         return Optional.ofNullable(plugins.get(normalized(accessor))).map(Entry::value);
+    }
+
+    /** A library's group and name, with a colon between, by the name a script gives it. */
+    Optional<String> library(String accessor) {
+        return Optional.ofNullable(libraries.get(normalized(accessor))).map(Entry::value);
     }
 
     private interface Reader {
@@ -106,6 +113,18 @@ final class Catalog {
         Object id = value instanceof TomlTable table ? table.get(List.of("id")) : value;
         // The short form is id:version.
         return id instanceof String text ? text.split(":", 2)[0] : null;
+    }
+
+    private static @Nullable String module(@Nullable Object value) {
+        if (value instanceof TomlTable table) {
+            return table.get(List.of("group")) instanceof String group
+                            && table.get(List.of("name")) instanceof String name
+                    ? group + ":" + name
+                    : table.get(List.of("module")) instanceof String module ? module : null;
+        }
+        // The short form is group:name:version.
+        String[] parts = value instanceof String text ? text.split(":", 3) : new String[0];
+        return parts.length < 2 ? null : parts[0] + ":" + parts[1];
     }
 
     // A script names java-toolchain and java_toolchain as java.toolchain.

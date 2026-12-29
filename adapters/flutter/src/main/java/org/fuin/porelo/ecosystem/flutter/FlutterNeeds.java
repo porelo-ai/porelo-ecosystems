@@ -34,6 +34,7 @@ record FlutterNeeds(
         List<Unplaced> unplaced = new ArrayList<>(notRead(packages, places));
         if (sdk.needsFlutter()) {
             findings.addAll(Platforms.packages(packages.members(), places));
+            Platforms.view(packages.members(), places).ifPresent(findings::add);
             unplaced.addAll(Platforms.notes(packages.members(), places));
         }
         findings.addAll(hosts.findings());

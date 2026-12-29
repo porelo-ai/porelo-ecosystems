@@ -12,6 +12,7 @@ Dart.
 | `melos.yaml` | which packages belong to the workspace |
 | `.fvmrc`, `.fvm/fvm_config.json`, `.tool-versions` | the version a developer uses |
 | `linux/CMakeLists.txt`, `android/build.gradle`, also as `.kts` | which platforms the app is built for |
+| `web/index.html` | whether an app without a Linux desktop has a web page |
 | `pub-tokens.json`, pub's own file in your home folder | the hosts you have a token for, never the token |
 
 ## What it finds, and what that becomes
@@ -20,6 +21,7 @@ Dart.
 |---|---|
 | the Flutter version, or Dart's where no package needs Flutter | `image.run`: lines that install that one SDK |
 | an app for the Linux desktop | `image.run`: a line that installs the packages its build needs, such as `clang` and `cmake` |
+| an app with a window or, without a Linux desktop, a web page | `view`, with `browser: true` for the page alone |
 | the hosts packages come from, and those the library of `sqlite3` is downloaded from | `egress.domains` |
 
 In a repository without a project of its own the file is `porelo.yml`, with the same lines.
@@ -100,6 +102,38 @@ package.clang = clang (linux/CMakeLists.txt)
 package.cmake = cmake (linux/CMakeLists.txt)
 package.libgtk-3-dev = libgtk-3-dev (linux/CMakeLists.txt)
 ```
+
+### A view of the app
+
+In `pubspec.yaml`:
+
+```yaml
+name: shop
+environment:
+  sdk: ^3.5.0
+dependencies:
+  flutter:
+    sdk: flutter
+```
+
+In `web/index.html`:
+
+```html
+<title>Shop</title>
+```
+
+Answer:
+
+```text
+browser = true (web/index.html)
+```
+
+- **`browser = false`** comes from a `linux/CMakeLists.txt`, also beside a web page: the desktop app shows the same without a
+  browser.
+- **A plugin and a DevTools extension** open nothing of their own.
+- **With several apps**, one that needs a browser decides.
+- **Folders of examples, demos, tests, benchmarks and documentation do not count.** Where the signs leave a doubt nothing is
+  proposed: you then add `view` to `project.yml` yourself.
 
 ## What it cannot recognize
 

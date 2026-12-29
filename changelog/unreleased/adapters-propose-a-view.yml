@@ -1,0 +1,2 @@
+title: Every adapter proposes a `view` for a program with a window or pages of its own, such as a Flutter, Electron, JavaFX, Swing, Qt or Tk program or a web app, and says whether it needs a browser, with the file and line of its sign; a library, an example and a service without pages get none. The adapters answer the contract Ecosystem 7.0.
+type: added

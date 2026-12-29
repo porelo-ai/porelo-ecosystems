@@ -41,11 +41,17 @@ class NativeExecutableIT {
 
     private Fixture checkout() throws IOException {
         return new Fixture(root)
-                .write("package.json", "{\"engines\": {\"node\": \">=20\"}}")
+                .write(
+                        "package.json",
+                        "{\"engines\": {\"node\": \">=20\"}," + " \"workspaces\": [\"web\"]}")
+                .write("web/package.json", "{\"dependencies\": {\"vue\": \"3\"}}")
+                .write("web/index.html", "")
                 .write(".github/workflows/ci.yml", Fixture.WORKFLOW)
                 // An answer with something it can place nowhere, so that crosses the socket too.
                 .write("package-lock.json", Fixture.LOCK)
-                .write("pnpm-workspace.yaml", "registries:\n  '@x': https://x.example.org/\n")
+                .write(
+                        "pnpm-workspace.yaml",
+                        "packages: [web]\nregistries:\n  '@x': https://x.example.org/\n")
                 .home(
                         ".npmrc",
                         "@corp:registry=https://registry.example.org/npm/\n"
@@ -90,7 +96,7 @@ class NativeExecutableIT {
                 .as("the describe Porelo reads, as the JVM build answers it")
                 .isEqualTo(
                         "{\"adapter\":\"npm\",\"services\":[{\"name\":\"build-tool\","
-                                + "\"contract\":\"Ecosystem\",\"version\":\"6.0\","
+                                + "\"contract\":\"Ecosystem\",\"version\":\"7.0\","
                                 + "\"functions\":[\"detect\",\"configure\",\"resolve\"],"
                                 + "\"credentialKinds\":[\"basic\",\"header\"]}]}");
     }
@@ -181,6 +187,13 @@ class NativeExecutableIT {
                 assertThat(asked.get(10, TimeUnit.SECONDS))
                         .as("the first vendor, asked through the proxy")
                         .startsWith("CONNECT nodejs.org:443 ");
+                assertThat(answered)
+                        .as("the view proposed, as it was found")
+                        .containsAll(
+                                detected.findings().stream()
+                                        .filter(x -> x.part() == Finding.Part.VIEW)
+                                        .toList())
+                        .anyMatch(x -> x.part() == Finding.Part.VIEW);
                 assertThat(answered)
                         .as("the Node is unknown, saying the vendor did not answer")
                         .filteredOn(x -> x.key().equals("node.version"))

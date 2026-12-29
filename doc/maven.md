@@ -14,6 +14,7 @@ of the project.
 | the global Maven settings: the file `-gs` names there, or those of the Maven your wrapper unpacked | the same |
 | `.github/workflows/` | a Maven settings file in the project that a build uses with `-s` |
 | Java files among the tests | the images Testcontainers starts |
+| Java files among the main sources, at most 5,000 | whether a program opens a Swing window |
 
 A parent that is not in the project is read from your local Maven repository. Nothing is downloaded for it.
 
@@ -29,6 +30,7 @@ A parent that is not in the project is read from your local Maven repository. No
 | the repositories themselves | `tool_repositories` |
 | what a mirror takes, and a settings file the project holds | `extensions.maven` |
 | the images of containers the build starts | `containers.images` |
+| a program with a window, or with pages | `view`, with `browser: true` for the pages |
 | the memory of the build and its tests | nothing: Porelo shows it, and you set `limits.memory` if the default of 8 GB is too little |
 
 In a repository without a project of its own the file is `porelo.yml`, with the same lines.
@@ -256,6 +258,38 @@ tool_repositories:
     name: central
     url: https://repo.maven.apache.org/maven2
 ```
+
+### A view of the program
+
+In `pom.xml`:
+
+```xml
+<build>
+  <plugins>
+    <plugin>
+      <groupId>com.vaadin</groupId>
+      <artifactId>vaadin-maven-plugin</artifactId>
+      <version>25.0.0</version>
+    </plugin>
+  </plugins>
+</build>
+```
+
+Answer:
+
+```text
+browser = true (pom.xml)
+```
+
+- **`browser = true`** comes from Vaadin too, and from pages:
+  - of a Spring Boot program, with a starter for Thymeleaf, FreeMarker or Mustache, or an `index.html` in a folder it serves,
+    such as `static/` or `public/` of its resources;
+  - of a Quarkus program, with Qute or FreeMarker, or an `index.html` under `META-INF/resources/`.
+- **`browser = false`** comes from a window: JavaFX, or a main source that imports `javax.swing` and opens a `JFrame`.
+- **A window counts only in a build that makes a program:** a plugin that packs or starts one, such as `maven-jar-plugin` or
+  `javafx-maven-plugin`, names a main class. One of `exec-maven-plugin` does not count, since builds run generators with it.
+- **Folders of examples, demos, tests, benchmarks and documentation do not count.** Where the signs leave a doubt nothing is
+  proposed: you then add `view` to `project.yml` yourself.
 
 ## What it cannot recognize
 

@@ -58,7 +58,7 @@ class TheDocumentedExamplesTest extends DetectionCase {
 
     @Test
     void thePageHoldsExamples() throws IOException {
-        assertThat(examples()).as("read from the page, not passed by").hasSize(7);
+        assertThat(examples()).as("read from the page, not passed by").hasSize(8);
     }
 
     private static void write(Path folder, String file, String text) throws IOException {

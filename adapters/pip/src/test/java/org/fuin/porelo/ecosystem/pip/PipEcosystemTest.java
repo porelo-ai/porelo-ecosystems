@@ -41,7 +41,7 @@ class PipEcosystemTest {
                                                 "contract",
                                                 "Ecosystem",
                                                 "version",
-                                                "6.0",
+                                                "7.0",
                                                 "functions",
                                                 List.of("detect", "configure", "resolve"),
                                                 "credentialKinds",

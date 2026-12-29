@@ -3,6 +3,7 @@ package org.fuin.porelo.ecosystem.maven;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.fuin.porelo.ecosystem.maven.DetectionCase.plugin;
 import static org.fuin.porelo.ecosystem.maven.Fixture.project;
 import static org.fuin.porelo.ecosystem.maven.Fixture.properties;
 import static org.fuin.porelo.ecosystem.maven.Fixture.repository;
@@ -53,12 +54,17 @@ class NativeExecutableIT {
                                 properties("maven.compiler.release", "25")
                                         // Each walks the model by reflection, in a part only this
                                         // pom asks for.
+                                        + plugin(
+                                                "org.apache.maven.plugins",
+                                                "maven-jar-plugin",
+                                                "<configuration><archive><manifest><mainClass>A</mainClass></manifest></archive></configuration>")
                                         + "<name>n</name><scm><url>https://s.example.org/</url></scm>"
                                         + repository(
                                                 "r",
                                                 "https://r.example.org/${project.scm.url}/${project.name}")))
                 // An answer with something it can place nowhere, so that crosses the socket too.
                 .pom(".mvn/extensions.xml", "<extensions/>")
+                .pom("src/main/java/A.java", "import javax.swing.*;\nclass A extends JFrame {}")
                 .settings(
                         """
                         <settings>
@@ -106,7 +112,7 @@ class NativeExecutableIT {
                 .as("the describe Porelo reads, as the JVM build answers it")
                 .isEqualTo(
                         "{\"adapter\":\"maven\",\"services\":[{\"name\":\"build-tool\","
-                                + "\"contract\":\"Ecosystem\",\"version\":\"6.0\","
+                                + "\"contract\":\"Ecosystem\",\"version\":\"7.0\","
                                 + "\"functions\":[\"detect\",\"configure\",\"resolve\","
                                 + "\"offered-credentials\",\"offered-secret\"],"
                                 + "\"credentialKinds\":[\"basic\",\"header\"]}]}");
@@ -231,6 +237,13 @@ class NativeExecutableIT {
                 assertThat(asked.get(10, TimeUnit.SECONDS))
                         .as("the first vendor, asked through the proxy")
                         .startsWith("CONNECT api.adoptium.net:443 ");
+                assertThat(answered)
+                        .as("the view proposed, as it was found")
+                        .containsAll(
+                                detected.findings().stream()
+                                        .filter(x -> x.part() == Finding.Part.VIEW)
+                                        .toList())
+                        .anyMatch(x -> x.part() == Finding.Part.VIEW);
                 assertThat(answered)
                         .as("the JDK's package stays, saying the vendor did not answer")
                         .filteredOn(x -> x.key().startsWith("package.openjdk-"))

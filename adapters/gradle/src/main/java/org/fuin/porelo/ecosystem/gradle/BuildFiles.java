@@ -30,6 +30,21 @@ final class BuildFiles {
     private static final Pattern INCLUDED_BUILD =
             Pattern.compile("\\bincludeBuild\\s*+\\(?+\\s*+[\"']([^\"'$\\n]+)[\"']");
 
+    private static final Pattern PLUGIN =
+            Pattern.compile(
+                    "\\b(?:id|alias|apply)\\b[^\\n]{0,200}?(?:[\"']([\\w.-]+)[\"']|plugins\\.([\\w.]+))");
+
+    private static final Pattern NOT_APPLIED = Pattern.compile("\\bapply\\b\\s*\\(?\\s*false\\b");
+
+    /**
+     * A plugin a script names.
+     *
+     * @param id its id, empty where the catalog holds none
+     * @param offset where in the script
+     * @param applied false where it is only named for the modules to apply
+     */
+    record Plugin(String id, int offset, boolean applied) {}
+
     /** Something of the build that is not read, and why. */
     record LeftOut(Path file, int line, String why) {}
 
@@ -70,6 +85,20 @@ final class BuildFiles {
     /** The catalog a script's names mean: its own build's, else that of the build around it. */
     Catalog catalog(Script script) {
         return Objects.requireNonNull(builds.get(script.build()), "a script of a build read");
+    }
+
+    /** The plugins a script names by their id, by itself or through the catalog. */
+    List<Plugin> plugins(Script script) {
+        return script.find(PLUGIN).stream()
+                .map(
+                        one ->
+                                new Plugin(
+                                        one.group(1) != null
+                                                ? one.group(1)
+                                                : catalog(script).plugin(one.group(2)).orElse(""),
+                                        one.start(),
+                                        !NOT_APPLIED.matcher(script.statement(one.start())).find()))
+                .toList();
     }
 
     /** The files that are there and could not be read. */

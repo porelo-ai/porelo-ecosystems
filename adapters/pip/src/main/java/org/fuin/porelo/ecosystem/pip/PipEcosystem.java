@@ -143,6 +143,9 @@ public final class PipEcosystem implements Ecosystem {
                 new PipSettings(
                         reading, Stream.concat(own.stream(), machineSettings.stream()).toList());
         new IndexHosts(reading, project, uvToml, setup).collect(settings, uv);
+        new ViewSigns(reading, new ProjectParts(reading, project, setup))
+                .proposal()
+                .ifPresent(reading::add);
         return reading.answer();
     }
 

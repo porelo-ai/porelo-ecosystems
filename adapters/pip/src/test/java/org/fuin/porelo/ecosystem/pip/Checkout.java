@@ -90,6 +90,7 @@ final class Checkout {
                         nested = { text = """
                                 + "\"\"\"a\nb\"\"\" }\n")
                 .write("setup.cfg", "[options]\npython_requires = >=3.9\n")
+                .write("setup.py", "setup(entry_points={'gui_scripts': ['a = a:b']})")
                 .write("Pipfile.lock", "{\"_meta\": {\"sources\": []}}")
                 .write(
                         ".github/workflows/ci.yml",
@@ -107,6 +108,7 @@ final class Checkout {
                 .contains(
                         "python.version",
                         "uv.version",
+                        "browser",
                         "host.direct.example.org",
                         "host.index.example.org",
                         "repository.index-simple");

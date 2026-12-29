@@ -1,7 +1,7 @@
 # The pip adapter
 
 It reads a Python project and proposes the lines a task needs in `project.yml`, whether it is installed with pip or uv.
-It runs no Python: `setup.py` is only named.
+It runs no Python: `setup.py` is read as text.
 
 ## What it reads
 
@@ -9,6 +9,7 @@ It runs no Python: `setup.py` is only named.
 |---|---|
 | `pyproject.toml`, `setup.cfg` | the Python version, the build tools, the indexes |
 | `.python-version` | the Python a developer uses |
+| `setup.py`, as text; the main sources, at most 5,000 | a view |
 | `.github/workflows/` | the Python the project tests with, from `actions/setup-python` |
 | `*requirements*.txt`, `requirements/*.txt` and the files they include | the indexes and hosts packages come from |
 | `tox.ini` | the indexes `set_env` gives pip, as `PIP_INDEX_URL`, `PIP_EXTRA_INDEX_URL` and `PIP_FIND_LINKS` |
@@ -26,6 +27,7 @@ It runs no Python: `setup.py` is only named.
 | a makefile, or a build that compiles C or C++ | `image.run`: `make`, a compiler |
 | the hosts packages come from | `egress.domains` |
 | the indexes your pip settings name | `tool_repositories` |
+| a program with a window, or with pages | `view`, with `browser: true` for the pages |
 
 In a repository without a project of its own the file is `porelo.yml`, with the same lines.
 
@@ -117,6 +119,35 @@ host.pypi.example.org = pypi.example.org (requirements.txt)
 
 A login in an address is never in the answer. For an index of your own pip settings, the adapter writes a `pip.conf` in
 a task that reaches it through Porelo's broker.
+
+### A view of the program
+
+In `pyproject.toml`:
+
+```toml
+[project]
+name = "shop"
+version = "1.0"
+dependencies = ["streamlit>=1.40"]
+
+[project.scripts]
+shop = "shop.main:run"
+```
+
+Answer:
+
+```text
+browser = true (pyproject.toml)
+```
+
+- **`browser = true`** comes from Streamlit, Gradio, Dash and NiceGUI, a `manage.py` of Django, and a Flask program with a
+  `templates/` folder.
+- **`browser = false`** comes from a start script under `gui-scripts`, from PyQt, PySide or wxPython, and from a `Tk()` in the
+  module a start script names.
+- **A library counts only in a program:** a project with a start script, or one with requirements files that nothing packages.
+  Optional and development dependencies do not count.
+- **Folders of examples, demos, tests, benchmarks and documentation do not count.** Where the signs leave a doubt nothing is
+  proposed: you then add `view` to `project.yml` yourself.
 
 ## What it cannot recognize
 

@@ -66,7 +66,7 @@ class TheDocumentedExamplesTest {
 
     @Test
     void thePageHoldsExamples() throws IOException {
-        assertThat(examples()).as("read from the page, not passed by").hasSize(3);
+        assertThat(examples()).as("read from the page, not passed by").hasSize(4);
     }
 
     private static String shown(Finding finding) {

@@ -148,8 +148,7 @@ final class Script {
             block = parent(block);
         }
         if (block == NONE) {
-            return before(offset)
-                    + text.substring(offset, statementEnd(offset, offset + LONGEST_HEADER));
+            return before(offset) + statement(offset);
         }
         return own.computeIfAbsent(block, this::ownText);
     }
@@ -178,6 +177,11 @@ final class Script {
     String inside(int open) {
         int close = close(open);
         return close < 0 ? "" : text.substring(open + 1, close).strip();
+    }
+
+    /** A statement from a place on, no longer than a header, since one never closed has no end. */
+    String statement(int offset) {
+        return text.substring(offset, statementEnd(offset, offset + LONGEST_HEADER));
     }
 
     /** Where a statement ends that goes on at a place: brackets and a last comma carry it on. */

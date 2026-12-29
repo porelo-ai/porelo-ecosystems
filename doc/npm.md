@@ -13,6 +13,7 @@ Yarn or nub. It runs no package manager and no script of the project.
 | `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock` | the package manager; the hosts packages come from |
 | `.npmrc`, `.yarnrc`, `.yarnrc.yml`, the project's and your own, `pnpm-workspace.yaml`, and the machine's `npmrc` | the registries |
 | `binding.gyp` | an addon that is compiled |
+| `package.json` of the packages the root names as `workspaces` or in `pnpm-workspace.yaml`, and the page or settings file of their web framework | a view |
 
 ## What it finds, and what that becomes
 
@@ -21,6 +22,7 @@ Yarn or nub. It runs no package manager and no script of the project.
 | the Node version | `image.run`: lines that install Node |
 | the package manager | `image.run`: lines that install pnpm, Yarn, nub or another npm |
 | a package that compiles an addon | `image.run`: lines that install a compiler |
+| a desktop app on Electron, or a web page | `view`, with `browser: true` for the page |
 | the hosts packages come from | `egress.domains` |
 | the registries set outside the project, by you or the machine, except with Yarn 2 or newer | `tool_repositories`; `extensions.npm.scopes` for the scopes each serves |
 
@@ -100,6 +102,37 @@ host.packages.example.org = packages.example.org (.npmrc)
 
 A token beside a registry is never in the answer; only that there is one, and where. For a registry of your own
 settings, the adapter writes an `.npmrc` in a task that reaches it through Porelo's broker.
+
+### A view of the page
+
+In `package.json`:
+
+```json
+{
+  "name": "shop",
+  "dependencies": { "next": "16.0.0" }
+}
+```
+
+In `next.config.mjs`:
+
+```js
+export default {};
+```
+
+Answer:
+
+```text
+browser = true (next.config.mjs)
+```
+
+- **A framework counts only with its own file:** `next`, `nuxt` and `astro` with their `.config` file, `@sveltejs/kit` with
+  `src/app.html`, `react-scripts` with `public/index.html`, `@angular/core` with `angular.json`; `react-dom`, `vue`,
+  `svelte`, `solid-js` and `preact` with an `index.html` in the package or its `public/`.
+- **`browser = false`** comes from `electron` beside a `main`.
+- **With several packages**, one that needs a browser decides. Playgrounds and templates do not count.
+- **Folders of examples, demos, tests, benchmarks and documentation do not count.** Where the signs leave a doubt nothing is
+  proposed: you then add `view` to `project.yml` yourself.
 
 ## What it cannot recognize
 

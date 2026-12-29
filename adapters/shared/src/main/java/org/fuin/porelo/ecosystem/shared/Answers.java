@@ -1,5 +1,7 @@
 package org.fuin.porelo.ecosystem.shared;
 
+import java.util.List;
+import java.util.Optional;
 import org.fuin.porelo.ecosystem.api.Finding;
 
 /** Writes a value and its place as the contract takes them. */
@@ -55,6 +57,32 @@ public final class Answers {
      */
     public static Finding imagePackage(String name, Place place, String note) {
         return tool("package." + name, name, place, note);
+    }
+
+    /**
+     * The proposal that a task shows the program's window or pages.
+     *
+     * @param browser whether a browser shows them, or the program opens a window of its own
+     * @param place where its sign stands, on line 0 where the file's presence is the sign
+     * @param note what the person reads beside it
+     * @return the finding
+     */
+    public static Finding view(boolean browser, Place place, String note) {
+        return finding(Finding.Part.VIEW, "browser", String.valueOf(browser), place, false, note);
+    }
+
+    /**
+     * The one proposal of an adapter: its first with a browser, which shows a window as well, else
+     * its first.
+     *
+     * @param views what {@link #view} made, in the order read
+     * @return it, or empty when there is none
+     */
+    public static Optional<Finding> oneView(List<Finding> views) {
+        return views.stream()
+                .filter(one -> one.value().equals("true"))
+                .findFirst()
+                .or(() -> views.stream().findFirst());
     }
 
     /**

@@ -77,7 +77,7 @@ class NativeExecutableIT {
                 .as("the describe Porelo reads, as the JVM build answers it")
                 .isEqualTo(
                         "{\"adapter\":\"pip\",\"services\":[{\"name\":\"build-tool\","
-                                + "\"contract\":\"Ecosystem\",\"version\":\"6.0\","
+                                + "\"contract\":\"Ecosystem\",\"version\":\"7.0\","
                                 + "\"functions\":[\"detect\",\"configure\",\"resolve\"],"
                                 + "\"credentialKinds\":[\"basic\",\"header\"]}]}");
     }
@@ -168,6 +168,13 @@ class NativeExecutableIT {
                 assertThat(asked.get(10, TimeUnit.SECONDS))
                         .as("the first vendor, asked through the proxy")
                         .startsWith("CONNECT github.com:443 ");
+                assertThat(answered)
+                        .as("the view proposed, as it was found")
+                        .containsAll(
+                                detected.findings().stream()
+                                        .filter(x -> x.part() == Finding.Part.VIEW)
+                                        .toList())
+                        .anyMatch(x -> x.part() == Finding.Part.VIEW);
                 assertThat(answered)
                         .as("the Python is unknown, saying the vendor did not answer")
                         .filteredOn(x -> x.key().equals("python.version"))

@@ -139,6 +139,7 @@ public final class MavenEcosystem implements Ecosystem {
         ToolNeeds needs = new ToolNeeds(directory.toAbsolutePath());
         ContainerUse containers = new ContainerUse();
         ToolchainUse toolchains = new ToolchainUse();
+        ViewUse views = new ViewUse();
         RepositoryHostsAnswer answer;
         try {
             answer =
@@ -149,6 +150,7 @@ public final class MavenEcosystem implements Ecosystem {
                                 needs.read(model, parentsLeftOff, places);
                                 containers.read(model, places);
                                 toolchains.read(model, places);
+                                views.read(model, places);
                             });
         } catch (NotAMavenCheckoutException e) {
             throw new EcosystemRefused(EcosystemRefused.Reason.NOT_RECOGNIZED, "");
@@ -166,6 +168,7 @@ public final class MavenEcosystem implements Ecosystem {
         Path checkout = directory.toAbsolutePath();
         OwnSettings.Answer own = OwnSettings.of(checkout, MavenOptions.read(checkout));
         own.finding().ifPresent(findings::add);
+        views.finding().ifPresent(findings::add);
         return new Detection(
                 new ProjectKind("java", "Java"),
                 findings.stream().distinct().toList(),

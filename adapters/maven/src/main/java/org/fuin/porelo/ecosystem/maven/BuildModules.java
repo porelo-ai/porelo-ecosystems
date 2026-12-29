@@ -63,7 +63,7 @@ final class BuildModules {
     }
 
     // The model as it is built here does not hold what the management sets, such as a scope.
-    private static List<Dependency> managed(Model model) {
+    static List<Dependency> managed(Model model) {
         Model merged = model.clone();
         new DefaultDependencyManagementInjector()
                 .injectManagement(merged, new DefaultModelBuildingRequest(), problem -> {});

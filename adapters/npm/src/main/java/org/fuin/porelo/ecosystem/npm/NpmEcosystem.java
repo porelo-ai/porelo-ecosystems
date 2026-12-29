@@ -150,6 +150,7 @@ public final class NpmEcosystem implements Ecosystem {
         Optional<Place> addon = Lockfiles.read(checkout, manager, settings, reached);
         addon.or(() -> ownAddon(checkout)).ifPresent(at -> findings.addAll(compiler(at)));
         findings.addAll(reached.findings());
+        ViewSigns.of(checkout).ifPresent(findings::add);
         Tool nodeTool =
                 Tools.tool(
                         NODE,

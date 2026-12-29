@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.fuin.porelo.ecosystem.api.Unplaced;
 import org.fuin.porelo.ecosystem.shared.FilePlaces;
 import org.fuin.porelo.ecosystem.shared.Place;
@@ -15,9 +16,6 @@ final class PluginNeeds {
             Pattern.compile("^com\\.gradle\\.(?:develocity|enterprise|build-scan)$");
     private static final Pattern INCLUDE = Pattern.compile("\\binclude\\b");
     private static final Pattern MODULE = Pattern.compile("[\"'](:?[\\w.:-]+)[\"']");
-    private static final Pattern PLUGIN =
-            Pattern.compile(
-                    "\\b(?:id|alias|apply)\\b[^\\n]{0,200}?(?:[\"']([\\w.-]+)[\"']|plugins\\.([\\w.]+))");
     private static final Pattern NATIVE =
             Pattern.compile("\\bnativeImageCapable\\s*(?:=|\\.set\\s*\\()\\s*true");
     private static final String NATIVE_PLUGIN = "org.graalvm.buildtools.native";
@@ -45,12 +43,12 @@ final class PluginNeeds {
     }
 
     private void scan(Script settings) {
-        for (Matcher plugin : settings.find(PLUGIN)) {
-            if (SCAN.matcher(id(settings, plugin)).find()) {
+        for (BuildFiles.Plugin plugin : files.plugins(settings)) {
+            if (SCAN.matcher(plugin.id()).find()) {
                 note(
                         false,
                         settings,
-                        plugin.start(),
+                        plugin.offset(),
                         "may publish a build scan of every build to gradle.com; its host"
                                 + " scans-in.gradle.com stays closed, as a scan carries what the"
                                 + " build does out of the task and no build needs it");
@@ -59,15 +57,17 @@ final class PluginNeeds {
     }
 
     private void nativeImage(Script script) {
-        List<Matcher> asked = new ArrayList<>(script.find(NATIVE));
-        script.find(PLUGIN).stream()
-                .filter(plugin -> id(script, plugin).equals(NATIVE_PLUGIN))
-                .forEach(asked::add);
-        for (Matcher one : asked) {
+        Stream<Integer> asked =
+                Stream.concat(
+                        script.find(NATIVE).stream().map(Matcher::start),
+                        files.plugins(script).stream()
+                                .filter(plugin -> plugin.id().equals(NATIVE_PLUGIN))
+                                .map(BuildFiles.Plugin::offset));
+        for (int one : asked.toList()) {
             note(
                     true,
                     script,
-                    one.start(),
+                    one,
                     "asks for a JDK with native-image, which is not installed: a task that builds"
                             + " a native executable stops on it");
         }
@@ -94,24 +94,18 @@ final class PluginNeeds {
     }
 
     private void androidPlugin(Script script) {
-        script.find(PLUGIN).stream()
-                .filter(plugin -> id(script, plugin).startsWith("com.android."))
+        files.plugins(script).stream()
+                .filter(plugin -> plugin.id().startsWith("com.android."))
                 .findFirst()
                 .ifPresent(
                         plugin ->
                                 note(
                                         true,
                                         script,
-                                        plugin.start(),
+                                        plugin.offset(),
                                         "needs the Android SDK, which is not installed: its license"
                                                 + " is yours to accept; the build stops until"
                                                 + " ANDROID_HOME names one"));
-    }
-
-    private String id(Script script, Matcher plugin) {
-        return plugin.group(1) != null
-                ? plugin.group(1)
-                : files.catalog(script).plugin(plugin.group(2)).orElse("");
     }
 
     private void note(boolean failure, Script script, int offset, String note) {

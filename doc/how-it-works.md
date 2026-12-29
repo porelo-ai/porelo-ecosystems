@@ -18,7 +18,7 @@ contract. Porelo names no build tool itself. The contract is described in
 
 Porelo asks every adapter it finds when a project file is made: by `porelo project init`, or at a first
 `porelo task start` in a checkout without a `project.yml`. First it asks the adapter to describe itself: the Maven
-adapter names one service, `build-tool` on the contract `Ecosystem` at version 6.0, with the functions `detect`,
+adapter names one service, `build-tool` on the contract `Ecosystem` at version 7.0, with the functions `detect`,
 `configure`, `resolve`, `offered-credentials` and `offered-secret` and the credential kinds `basic` and `header` that
 Porelo's broker lends its repositories. The other adapters leave the two `offered` functions out: the person records
 their credentials with Porelo.
@@ -79,6 +79,18 @@ What an adapter could not place is either a failure or a remark:
   builder refuses, a missing module or parent, and settings Maven stops on are failures.
 - **A remark** is what the person should know and nothing stands in the way for: a tool only the project's own scripts
   install, an option not followed, a profile left off, or an address the build's code makes.
+
+## The view
+
+An adapter also says whether the project is a program with something to see: a finding of the part `VIEW`, with the key
+`browser`. `true` stands for pages, which need a browser, `false` for a program that opens a window of its own. Porelo makes
+the `view` of `project.yml` from it.
+
+- **There is at most one for each adapter**, and with several signs or adapters `true` wins, since a browser's screen shows a
+  window as well.
+- **None means that nothing was recognized**, never that the project has nothing to see; it is never unknown.
+- **It names the file and line of its sign**, and line 0 where the file's presence is the sign.
+- **A library is told from a program**, since both name the same frameworks: each adapter's page says by which signs.
 
 ## Where Porelo looks for adapters
 

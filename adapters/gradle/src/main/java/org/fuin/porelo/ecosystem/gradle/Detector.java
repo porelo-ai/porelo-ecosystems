@@ -91,6 +91,7 @@ final class Detector {
         findings.addAll(hosts.findings());
         findings.addAll(repositories.findings());
         memory().ifPresent(findings::add);
+        ViewSigns.of(files, root, places).ifPresent(findings::add);
 
         List<Unplaced> unplaced = new ArrayList<>();
         unread(files).forEach(unplaced::add);

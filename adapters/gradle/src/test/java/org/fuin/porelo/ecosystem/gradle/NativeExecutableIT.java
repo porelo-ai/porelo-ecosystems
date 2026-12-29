@@ -43,9 +43,11 @@ class NativeExecutableIT {
                 .own(".gradle/gradle.properties", "corpPassword=invented-s3cr3t\n")
                 // The catalog's parser is generated code, which an image could lack a part of.
                 .write("gradle/libs.versions.toml", "[versions]\njava = \"21\"\n")
+                .write("src/main/java/A.java", "import javax.swing.*;\nclass A extends JFrame {}")
                 .write(
                         "build.gradle",
                         """
+                        apply plugin: 'application'
                         java { toolchain { languageVersion = JavaLanguageVersion.of(libs.versions.java.get()) } }
                         repositories {
                             maven { url 'https://corp.example/m2'; credentials { password corpPassword } }
@@ -103,7 +105,7 @@ class NativeExecutableIT {
                 .as("the describe Porelo reads")
                 .isEqualTo(
                         "{\"adapter\":\"gradle\",\"services\":[{\"name\":\"build-tool\","
-                                + "\"contract\":\"Ecosystem\",\"version\":\"6.0\","
+                                + "\"contract\":\"Ecosystem\",\"version\":\"7.0\","
                                 + "\"functions\":[\"detect\",\"configure\",\"resolve\"],"
                                 + "\"credentialKinds\":[\"basic\",\"header\"]}]}");
     }
@@ -177,6 +179,13 @@ class NativeExecutableIT {
                                 detected.tools().stream()
                                         .map(x -> tuple(x.key(), x.asks()))
                                         .toList());
+                assertThat(answered)
+                        .as("the view proposed, as it was found")
+                        .containsAll(
+                                detected.findings().stream()
+                                        .filter(x -> x.part() == Finding.Part.VIEW)
+                                        .toList())
+                        .anyMatch(x -> x.part() == Finding.Part.VIEW);
                 assertThat(answered)
                         .as("nothing fetched, and the JDK's package stays")
                         .noneMatch(x -> x.key().startsWith("run."))

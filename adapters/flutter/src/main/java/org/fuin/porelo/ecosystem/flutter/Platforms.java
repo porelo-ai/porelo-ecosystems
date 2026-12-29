@@ -2,13 +2,16 @@ package org.fuin.porelo.ecosystem.flutter;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.FilePlaces;
+import org.fuin.porelo.ecosystem.shared.NotTheProgram;
 import org.fuin.porelo.ecosystem.shared.Unplaced;
+import org.fuin.porelo.ecosystem.shared.YamlText;
 
 /** What the platform directories of Flutter packages ask for, each named once for all packages. */
 final class Platforms {
@@ -38,6 +41,35 @@ final class Platforms {
                                                                 at,
                                                                 "for a Linux desktop application")))
                 .toList();
+    }
+
+    /** The view of the first app with a page alone, else of the first with a window. */
+    static Optional<Finding> view(List<Packages.Member> members, FilePlaces places) {
+        List<Finding> views = new ArrayList<>();
+        for (Packages.Member member : members) {
+            if (!isApp(member, places)) {
+                continue;
+            }
+            Path window = member.directory().resolve("linux/CMakeLists.txt");
+            Path page = member.directory().resolve("web/index.html");
+            if (Files.isRegularFile(window)) {
+                views.add(Answers.view(false, places.of(window, 0), "a Linux desktop app"));
+            } else if (Files.isRegularFile(page)) {
+                views.add(Answers.view(true, places.of(page, 0), "a web app"));
+            }
+        }
+        return Answers.oneView(views);
+    }
+
+    // A plugin has the folders of the platforms it serves, and a DevTools extension a page that
+    // only DevTools shows.
+    private static boolean isApp(Packages.Member member, FilePlaces places) {
+        List<String> uses =
+                member.dependencies().stream().map(one -> one.name().getValue()).toList();
+        return uses.contains("flutter")
+                && !uses.contains("devtools_extensions")
+                && YamlText.get(member.content(), "flutter", "plugin") == null
+                && !NotTheProgram.holds(places.checkout(), member.directory());
     }
 
     static List<Unplaced> notes(List<Packages.Member> members, FilePlaces places) {
