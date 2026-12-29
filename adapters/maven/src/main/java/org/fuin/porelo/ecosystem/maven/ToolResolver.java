@@ -11,10 +11,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.Resolution;
+import org.fuin.porelo.ecosystem.api.Tool;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.JdkDownloads;
 import org.fuin.porelo.ecosystem.shared.JdkLines;
 import org.fuin.porelo.ecosystem.shared.JdkPin;
+import org.fuin.porelo.ecosystem.shared.Lookup;
 import org.fuin.porelo.ecosystem.shared.Processor;
 import org.fuin.porelo.ecosystem.shared.ShfmtDownloads;
 import org.fuin.porelo.ecosystem.shared.ToolArchives;
@@ -58,8 +61,14 @@ final class ToolResolver {
         this.shfmts = new ShfmtDownloads(fetch);
     }
 
-    /** Answers what replaces {@code findings}. */
-    List<Finding> resolve(List<Finding> findings) {
+    /** Whether a finding is a distribution's JDK. */
+    static boolean isJdkPackage(Finding finding) {
+        return JDK_PACKAGES.test(finding);
+    }
+
+    /** Answers what replaces {@code findings} and {@code tools}. */
+    Resolution resolve(List<Finding> findings, List<Tool> tools) {
+        Lookup lookup = new Lookup(tools);
         List<Finding> all = new ArrayList<>(findings);
         Optional<Finding> java = find(findings, JAVA);
         boolean noMajor =
@@ -67,21 +76,23 @@ final class ToolResolver {
         int major = noMajor ? NO_JAVA_ASKED : askedJava(findings);
         boolean plainlyAsked =
                 java.filter(f -> !f.unknown() && MAJOR.matcher(f.value()).matches()).isPresent();
-        Pinned pinned = resolvePins(all, plainlyAsked ? major : 0);
+        Pinned pinned = resolvePins(all, plainlyAsked ? major : 0, lookup);
         if (pinned == Pinned.NONE && !noMajor) {
-            resolveJava(all, major);
+            resolveJava(all, major, lookup);
         }
         if (find(findings, "package.maven").isPresent()) {
-            resolveMaven(all);
+            resolveMaven(all, lookup);
         }
-        if (find(findings, "graalvm.version").isPresent()
-                && pinned != Pinned.GRAALVM
-                && !noMajor
-                && !javaContradicts(all)) {
-            if (JdkLines.anyUnpacked(all)) {
-                resolveGraalvm(all, major);
+        if (find(findings, "graalvm.version").isPresent() && pinned != Pinned.GRAALVM) {
+            if (noMajor || javaContradicts(all)) {
+                lookup.failed(ToolNeeds.GRAALVM, "the Java release it is needed for is not known");
+            } else if (JdkLines.anyUnpacked(all)) {
+                resolveGraalvm(all, major, lookup);
             } else {
                 // Its java would stand first on the path, before the distribution's JDK.
+                lookup.failed(
+                        ToolNeeds.GRAALVM,
+                        "GraalVM for Java " + major + " is fetched only beside a JDK fetched too");
                 noted(
                         all,
                         f -> f.key().equals("graalvm.version"),
@@ -90,23 +101,32 @@ final class ToolResolver {
                         true);
             }
         }
+        if (find(findings, "graalvm.version").isEmpty() && pinned != Pinned.GRAALVM) {
+            // Only a pin names it then.
+            lookup.failed(ToolNeeds.GRAALVM, "the GraalVM a pom pins is not taken");
+        }
         find(findings, "shfmt.version")
                 .filter(f -> !f.unknown())
-                .ifPresent(asked -> resolveShfmt(all, asked));
-        return List.copyOf(all);
+                .ifPresent(asked -> resolveShfmt(all, asked, lookup));
+        return lookup.answer(all);
     }
 
-    private void resolveShfmt(List<Finding> all, Finding asked) {
+    private void resolveShfmt(List<Finding> all, Finding asked, Lookup lookup) {
         try {
             ToolArchives shfmt = shfmts.shfmt(asked.value());
-            all.add(
+            Finding line =
                     Answers.line(
                             asked,
                             "run.4-shfmt",
                             ToolLines.installProgram("shfmt", shfmt),
-                            shfmt.said("shfmt %s, the version Spotless is pinned to")));
+                            shfmt.said("shfmt %s, the version Spotless is pinned to"));
+            all.add(line);
+            lookup.found(ShfmtUse.TOOL, shfmt, List.of(line));
+            // Spotless takes that one version and no other.
+            lookup.checked(ShfmtUse.TOOL, (ask, version) -> ask.value().equals(version));
             uneven(all, "shfmt.version", shfmt, "shfmt %s");
         } catch (ToolUnavailable e) {
+            lookup.failed(ShfmtUse.TOOL, Answers.missed("shfmt " + asked.value(), e));
             // A distribution's shfmt is another version, which Spotless refuses.
             replace(
                     all,
@@ -130,7 +150,7 @@ final class ToolResolver {
     }
 
     // The checkout's own pin wins over any vendor's newest, when it builds the release asked.
-    private static Pinned resolvePins(List<Finding> all, int floor) {
+    private static Pinned resolvePins(List<Finding> all, int floor, Lookup lookup) {
         List<Finding> pins =
                 all.stream().filter(f -> f.key().startsWith(PIN) && !f.unknown()).toList();
         Map<Finding, JdkPin> fitting = new LinkedHashMap<>();
@@ -149,6 +169,13 @@ final class ToolResolver {
                 }
             } catch (ToolUnavailable e) {
                 annotate(all, pin, true, "not taken: " + e.getMessage());
+                lookup.also(
+                        JavaUse.TOOL,
+                        pin.file()
+                                + ":"
+                                + pin.line()
+                                + ": the JDK pinned here is not taken: "
+                                + e.getMessage());
             }
         }
         if (fitting.isEmpty()) {
@@ -171,6 +198,11 @@ final class ToolResolver {
                                                     + fitting.size()
                                                     + " JDKs the poms pin, and which one the build"
                                                     + " takes is not read"));
+            lookup.also(
+                    JavaUse.TOOL,
+                    "the poms pin "
+                            + fitting.size()
+                            + " JDKs, and which one the build takes is not read");
             return Pinned.UNSETTLED;
         }
         JdkPin pin = read.getFirst();
@@ -184,11 +216,19 @@ final class ToolResolver {
                                 .map(Finding::note)
                                 .collect(Collectors.joining("; ")));
         all.removeIf(JDK_PACKAGES);
+        int before = all.size();
         String folder = JdkLines.pinned(pin.vendor(), pin.download().version());
         all.add(JdkLines.unpacked(at, folder, jdk, where));
         all.addAll(JdkLines.home(at, folder, where));
         if (pin.vendor().equals("GraalVM")) {
             all.add(Answers.line(at, "env.GRAALVM_HOME", "/opt/" + folder, where));
+        }
+        String release = Integer.toString(pin.major());
+        List<Finding> added = all.subList(before, all.size());
+        lookup.found(Lookup.is(JavaUse.TOOL), jdk, release, added);
+        lookup.checked(JavaUse.TOOL, JavaUse::meets);
+        if (pin.vendor().equals("GraalVM")) {
+            lookup.found(Lookup.is(ToolNeeds.GRAALVM), jdk, release, added);
             return Pinned.GRAALVM;
         }
         return Pinned.JDK;
@@ -232,7 +272,7 @@ final class ToolResolver {
                                 : f);
     }
 
-    private void resolveJava(List<Finding> all, int major) {
+    private void resolveJava(List<Finding> all, int major, Lookup lookup) {
         Predicate<Finding> packages = JDK_PACKAGES;
         Optional<Finding> anchor = all.stream().filter(packages).findFirst();
         if (anchor.isEmpty() || anchor.get().unknown() && javaContradicts(all)) {
@@ -245,14 +285,21 @@ final class ToolResolver {
             String temurin = "Temurin %s for Java " + major;
             String where = jdk.said(temurin);
             String folder = JdkLines.newest("Temurin", major);
-            all.add(JdkLines.unpacked(at, folder, jdk, where));
-            all.addAll(JdkLines.home(at, folder, where));
+            List<Finding> lines = new ArrayList<>();
+            lines.add(JdkLines.unpacked(at, folder, jdk, where));
+            lines.addAll(JdkLines.home(at, folder, where));
+            all.addAll(lines);
+            lookup.found(Lookup.is(JavaUse.TOOL), jdk, Integer.toString(major), lines);
             if (jdk.uneven() && find(all, JAVA).isEmpty()) {
                 // With no release asked, no tool would tell the person.
                 all.add(Answers.line(at, JAVA, Integer.toString(major), at.note()));
             }
             uneven(all, JAVA, jdk, temurin);
         } catch (ToolUnavailable e) {
+            // A package that stands is the release asked, or what Detect said of it.
+            if (e.openJdk() || anchor.get().unknown()) {
+                lookup.failed(JavaUse.TOOL, Answers.missed("Java " + major, e));
+            }
             if (e.openJdk()) {
                 // A distribution's package of that release is no less open, and its version is not
                 // read.
@@ -269,7 +316,7 @@ final class ToolResolver {
         return find(all, JAVA).filter(Finding::unknown).isPresent();
     }
 
-    private void resolveMaven(List<Finding> all) {
+    private void resolveMaven(List<Finding> all, Lookup lookup) {
         Finding asked = find(all, "maven.version").orElse(null);
         String range = asked == null || asked.unknown() ? "" : asked.value();
         Predicate<Finding> packages = f -> f.key().equals("package.maven");
@@ -283,10 +330,23 @@ final class ToolResolver {
                     "Maven "
                             + maven.version()
                             + mirror.map(m -> ", through mirror " + m.id()).orElse("");
-            all.add(Answers.line(at, "run.3-maven", ToolLines.install("maven", maven), where));
-            all.add(Answers.line(at, "env.MAVEN_HOME", "/opt/maven", where));
+            List<Finding> lines =
+                    List.of(
+                            Answers.line(
+                                    at, "run.3-maven", ToolLines.install("maven", maven), where),
+                            Answers.line(at, "env.MAVEN_HOME", "/opt/maven", where));
+            all.addAll(lines);
+            lookup.found(MavenVersion.TOOL, maven.version(), lines);
+            lookup.checked(MavenVersion.TOOL, MavenVersion::meets);
         } catch (ToolUnavailable e) {
-            noted(all, packages, ("Maven " + range).strip(), e, false);
+            String wanted = ("Maven " + range).strip();
+            noted(all, packages, wanted, e, false);
+            // The distribution's Maven stands in, in a version not read here.
+            lookup.settled(
+                    Lookup.is(MavenVersion.TOOL),
+                    "",
+                    range.isEmpty() ? "" : Answers.missed(wanted, e),
+                    all.stream().filter(packages).toList());
         }
     }
 
@@ -337,19 +397,26 @@ final class ToolResolver {
                 || Integer.parseInt(port) >= 1 && Integer.parseInt(port) <= HIGHEST_PORT;
     }
 
-    private void resolveGraalvm(List<Finding> all, int major) {
+    private void resolveGraalvm(List<Finding> all, int major, Lookup lookup) {
         Finding at = find(all, "graalvm.version").orElseThrow();
         try {
             ToolArchives graalvm = jdks.graalvm(major);
             String asked = "GraalVM %s for Java " + major;
             String where = graalvm.said(asked);
             String folder = JdkLines.newest("GraalVM", major);
+            int before = all.size();
             all.add(JdkLines.unpacked(at, folder, graalvm, where));
             // After the project's JDK is linked, so that one's java stays the first.
             all.add(JdkLines.beside(at, folder, where));
             all.add(Answers.line(at, "env.GRAALVM_HOME", "/opt/" + folder, where));
+            lookup.found(
+                    Lookup.is(ToolNeeds.GRAALVM),
+                    graalvm,
+                    Integer.toString(major),
+                    all.subList(before, all.size()));
             uneven(all, "graalvm.version", graalvm, asked);
         } catch (ToolUnavailable e) {
+            lookup.failed(ToolNeeds.GRAALVM, Answers.missed("GraalVM for Java " + major, e));
             // No package stands in for it, so it is left unknown.
             noted(
                     all,

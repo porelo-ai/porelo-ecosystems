@@ -67,6 +67,8 @@ final class ToolchainUse {
                 toolchains = toolchains(managed);
             }
             add(
+                    // The other fetches what it asks, once its hosts are opened.
+                    plugin.getKey().equals(MAVENS),
                     places.of(plugin.getLocation("")),
                     plugin.getArtifactId() + note.formatted(asked(toolchains)));
         }
@@ -142,9 +144,9 @@ final class ToolchainUse {
     }
 
     // One line per pom and plugin, however many executions ask.
-    private void add(Place place, String note) {
+    private void add(boolean failure, Place place, String note) {
         if (seen.add(place.file() + "\n" + note)) {
-            unplaced.add(new Unplaced(note, place));
+            unplaced.add(new Unplaced(note, place, failure));
         }
     }
 }

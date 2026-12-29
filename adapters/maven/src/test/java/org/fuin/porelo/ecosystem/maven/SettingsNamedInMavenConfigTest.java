@@ -61,17 +61,17 @@ class SettingsNamedInMavenConfigTest extends UnusualCheckoutCase {
                 .pom(".mvn/maven.config", "-s ci/settings.xml\n")
                 .pom("pom.xml", project("child", ""));
 
-        assertThat(f.answer().unknowns())
+        assertThat(f.answer().unplaced())
                 .as("each line is one argument, and Maven stops on that path")
-                .anyMatch(u -> u.what().contains("ci/settings.xml"));
+                .anyMatch(u -> u.failure() && u.note().contains("ci/settings.xml"));
     }
 
     @Test
     void thatAreMissingAreNamed() throws IOException {
         f.pom(".mvn/maven.config", "-smissing.xml\n").pom("pom.xml", project("child", ""));
 
-        assertThat(f.answer().unknowns())
+        assertThat(f.answer().unplaced())
                 .as("Maven stops on them, and the answer does not pretend they are empty")
-                .anyMatch(u -> u.what().contains("missing.xml"));
+                .anyMatch(u -> u.failure() && u.note().contains("missing.xml"));
     }
 }

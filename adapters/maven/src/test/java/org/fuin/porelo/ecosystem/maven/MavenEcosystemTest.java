@@ -12,7 +12,6 @@ import java.util.Map;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.EcosystemContracts;
 import org.fuin.porelo.ecosystem.api.EcosystemRefused;
-import org.fuin.porelo.ecosystem.api.Finding;
 import org.junit.jupiter.api.Test;
 
 class MavenEcosystemTest extends DetectionCase {
@@ -39,7 +38,7 @@ class MavenEcosystemTest extends DetectionCase {
                                                 "contract",
                                                 "Ecosystem",
                                                 "version",
-                                                "5.0",
+                                                "6.0",
                                                 "functions",
                                                 List.of(
                                                         "detect",
@@ -80,9 +79,11 @@ class MavenEcosystemTest extends DetectionCase {
 
         Detection detection = detect();
 
-        Finding warning = only("unknown..m2/settings.xml");
-        assertThat(warning.unknown()).as("a warning, not a value").isTrue();
-        assertThat(warning.note()).as("where to look").contains("line 3");
+        assertThat(detection.unplaced())
+                .singleElement()
+                .satisfies(x -> assertThat(x.file()).isEqualTo(".m2/settings.xml"))
+                .satisfies(x -> assertThat(x.failure()).as("Maven stops on it").isTrue())
+                .satisfies(x -> assertThat(x.note()).as("where to look").contains("line 3"));
         assertThat(detection.findings())
                 .as("the rest of the checkout is still answered")
                 .anyMatch(x -> x.key().equals("host.nexus.example.org"));

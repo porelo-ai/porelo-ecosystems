@@ -1,0 +1,2 @@
+title: Every adapter names the kind of project and each tool it sets up, with the version chosen, what the project asks for and where, and what failed; each message says whether it is a failure or a remark. A pom or settings file the Maven adapter cannot read is one failure instead of an unknown finding. The adapters answer the contract Ecosystem 6.0.
+type: changed

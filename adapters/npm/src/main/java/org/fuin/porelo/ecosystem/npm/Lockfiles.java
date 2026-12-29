@@ -188,7 +188,7 @@ final class Lockfiles {
         try {
             reader.read(file);
         } catch (IOException e) {
-            reached.note(
+            reached.failure(
                     checkout.at(file, 0),
                     "the lockfile cannot be read ("
                             + e.getMessage()
@@ -377,7 +377,7 @@ final class Lockfiles {
             hosts.forEach(
                     host -> reached.host(host, at, name + " fetches from it when it is installed"));
         } else if (said.add(name)) {
-            reached.note(
+            reached.remark(
                     at,
                     name
                             + " runs a script when it is installed; a host it fetches from is"

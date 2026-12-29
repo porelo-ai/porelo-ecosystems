@@ -76,7 +76,7 @@ final class YarnSettings {
         try {
             root = Lockfiles.yaml(file).root();
         } catch (IOException e) {
-            reached.note(
+            reached.failure(
                     checkout.at(file, 0),
                     "cannot be read, so the registries it names are not known");
             return Optional.empty();
@@ -133,7 +133,7 @@ final class YarnSettings {
                 HostUrl.parse(registry.startsWith("//") ? "https:" + registry : registry)
                         .map(Registries::shown);
         if (plain.isEmpty()) {
-            reached.note(at, "a credential for a registry that is named by no plain address");
+            reached.remark(at, "a credential for a registry that is named by no plain address");
             return;
         }
         withCredential.add(plain.get());
@@ -148,7 +148,7 @@ final class YarnSettings {
                             .filter(shown -> withCredential.stream().anyMatch(shown::startsWith))
                             .isPresent();
             if (asksForLogin && !one.at().file().isEmpty()) {
-                reached.note(
+                reached.failure(
                         one.at(),
                         one.note()
                                 + " has a credential, and a Yarn from 2 on takes its registries from"

@@ -18,6 +18,15 @@ public enum Processor {
     }
 
     /**
+     * The one of this machine, on which its images are built too.
+     *
+     * @return x86-64 where it is neither
+     */
+    public static Processor here() {
+        return System.getProperty("os.arch", "").equals("aarch64") ? ARM64 : X86_64;
+    }
+
+    /**
      * Its name as Linux says it.
      *
      * @return what {@code uname -m} answers

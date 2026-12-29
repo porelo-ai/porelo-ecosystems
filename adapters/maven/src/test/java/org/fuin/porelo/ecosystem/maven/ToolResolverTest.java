@@ -115,7 +115,9 @@ class ToolResolverTest {
 
         assertThat(
                         only(
-                                        new ToolResolver(refusing).resolve(asked),
+                                        new ToolResolver(refusing)
+                                                .resolve(asked, List.of())
+                                                .findings(),
                                         "package.openjdk-21-jdk-headless")
                                 .note())
                 .as("the vendor's words, after what Detect said")
@@ -129,7 +131,7 @@ class ToolResolverTest {
         asked.add(finding("package.openjdk-21-jdk-headless", "openjdk-21-jdk-headless", false));
         temurin(21);
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(all)
                 .as("the package would be a second JDK")
@@ -159,7 +161,7 @@ class ToolResolverTest {
         asked.add(finding("package.default-jdk-headless", "default-jdk-headless", false));
         temurin(25);
 
-        assertThat(only(resolver.resolve(asked), "run.1-java-25").value())
+        assertThat(only(resolver.resolve(asked, List.of()).findings(), "run.1-java-25").value())
                 .as("Maven runs on a JDK")
                 .contains("j25.tgz");
     }
@@ -169,7 +171,10 @@ class ToolResolverTest {
         asked.add(finding("maven.java.version", "21", false));
         asked.add(finding("package.openjdk-21-jdk-headless", "openjdk-21-jdk-headless", false));
 
-        Finding kept = only(resolver.resolve(asked), "package.openjdk-21-jdk-headless");
+        Finding kept =
+                only(
+                        resolver.resolve(asked, List.of()).findings(),
+                        "package.openjdk-21-jdk-headless");
 
         assertThat(kept.value())
                 .as("a distribution's JDK beats none")
@@ -187,7 +192,7 @@ class ToolResolverTest {
         asked.add(finding("graalvm.version", "", false));
         graalvm(25);
 
-        assertThat(resolver.resolve(asked))
+        assertThat(resolver.resolve(asked, List.of()).findings())
                 .as("no JDK is known to take a GraalVM for")
                 .noneMatch(f -> f.key().startsWith("run.2-graalvm"));
     }
@@ -198,7 +203,7 @@ class ToolResolverTest {
         asked.add(finding("package.openjdk-8-jdk-headless", "openjdk-8-jdk-headless", false));
         temurin(25);
 
-        assertThat(resolver.resolve(asked))
+        assertThat(resolver.resolve(asked, List.of()).findings())
                 .as("never a JDK it did not ask, and no crash")
                 .isEqualTo(asked);
     }
@@ -210,7 +215,7 @@ class ToolResolverTest {
         asked.add(finding("graalvm.version", "", false));
         temurin(21);
 
-        Finding kept = only(resolver.resolve(asked), "graalvm.version");
+        Finding kept = only(resolver.resolve(asked, List.of()).findings(), "graalvm.version");
 
         assertThat(kept.unknown()).as("no package stands in for it").isTrue();
         assertThat(kept.note()).as("what was asked").contains("GraalVM for Java 21");
@@ -223,7 +228,7 @@ class ToolResolverTest {
         asked.add(finding("package.maven", "maven", false));
         temurin(21);
 
-        assertThat(only(resolver.resolve(asked), "package.maven").note())
+        assertThat(only(resolver.resolve(asked, List.of()).findings(), "package.maven").note())
                 .as("what was asked")
                 .contains("; Maven was asked");
     }
@@ -234,7 +239,9 @@ class ToolResolverTest {
         asked.add(finding("package.openjdk-21-jdk-headless", "", true));
         temurin(25);
 
-        assertThat(resolver.resolve(asked)).as("what Detect left unknown stays").isEqualTo(asked);
+        assertThat(resolver.resolve(asked, List.of()).findings())
+                .as("what Detect left unknown stays")
+                .isEqualTo(asked);
     }
 
     @Test
@@ -243,7 +250,7 @@ class ToolResolverTest {
         asked.add(finding("package.maven", "maven", false));
         maven();
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(all)
                 .as("3.8.7 would stop the build")
@@ -281,7 +288,7 @@ class ToolResolverTest {
         mirror("*", "https://repo.example.org/maven");
         mavenThroughTheMirror();
 
-        String line = only(resolver.resolve(asked), "run.3-maven").value();
+        String line = only(resolver.resolve(asked, List.of()).findings(), "run.3-maven").value();
 
         assertThat(line)
                 .as("fetched from the mirror and checked against the mirror's digest")
@@ -295,7 +302,7 @@ class ToolResolverTest {
         mirror("*,!central", "https://repo.example.org/maven");
         maven();
 
-        assertThat(only(resolver.resolve(asked), "run.3-maven").value())
+        assertThat(only(resolver.resolve(asked, List.of()).findings(), "run.3-maven").value())
                 .as("central is reached as it is")
                 .contains(DIST);
     }
@@ -306,7 +313,7 @@ class ToolResolverTest {
         mirror("*", "https://repo.example.org/m';touch x;'");
         maven();
 
-        assertThat(only(resolver.resolve(asked), "run.3-maven").value())
+        assertThat(only(resolver.resolve(asked, List.of()).findings(), "run.3-maven").value())
                 .as("the mirror is passed over")
                 .contains(DIST)
                 .doesNotContain("touch");
@@ -324,7 +331,8 @@ class ToolResolverTest {
         mirror("*", url);
         maven();
 
-        assertThat(only(resolver.resolve(asked), "run.3-maven").value()).contains(DIST);
+        assertThat(only(resolver.resolve(asked, List.of()).findings(), "run.3-maven").value())
+                .contains(DIST);
     }
 
     /** Harm prevented: Maven is fetched from a mirror the person's Maven never asks for it. */
@@ -335,7 +343,8 @@ class ToolResolverTest {
         mirror("central", "https://repo.example.org/maven");
         mavenThroughTheMirror();
 
-        assertThat(only(resolver.resolve(asked), "run.3-maven").value()).contains(MIRROR);
+        assertThat(only(resolver.resolve(asked, List.of()).findings(), "run.3-maven").value())
+                .contains(MIRROR);
     }
 
     @Test
@@ -346,7 +355,7 @@ class ToolResolverTest {
         maven();
         mavenThroughTheMirror();
 
-        assertThat(only(resolver.resolve(asked), "run.3-maven").value())
+        assertThat(only(resolver.resolve(asked, List.of()).findings(), "run.3-maven").value())
                 .as("the person's Maven takes the first, which cannot stand in a line")
                 .contains(DIST)
                 .doesNotContain(MIRROR);
@@ -357,7 +366,7 @@ class ToolResolverTest {
         asked.add(finding("maven.version", "3.9.15", false));
         maven();
 
-        assertThat(resolver.resolve(asked))
+        assertThat(resolver.resolve(asked, List.of()).findings())
                 .as("the wrapper fetches its own")
                 .noneMatch(f -> f.key().equals("run.3-maven"));
     }
@@ -371,7 +380,7 @@ class ToolResolverTest {
         temurin(21);
         maven();
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(all)
                 .as("GitHub's limit leaves Java and Maven exact")
@@ -389,7 +398,7 @@ class ToolResolverTest {
         temurin(25);
         graalvm(25);
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(only(all, "run.2-graalvm-25").value())
                 .as("only what it adds goes on the path")
@@ -410,7 +419,7 @@ class ToolResolverTest {
         asked.add(finding("graalvm.version", "", false));
         graalvm(21);
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(all)
                 .as("nothing would be there for it to stand beside")
@@ -424,7 +433,7 @@ class ToolResolverTest {
         asked.add(finding("package.maven", "maven", false));
         maven();
 
-        Finding line = only(resolver.resolve(asked), "run.3-maven");
+        Finding line = only(resolver.resolve(asked, List.of()).findings(), "run.3-maven");
 
         assertThat(line.file()).as("a person looks there").isEqualTo("pom.xml");
         assertThat(line.line()).as("its line").isEqualTo(7);
@@ -444,7 +453,7 @@ class ToolResolverTest {
 
         // Porelo joins run.<name> in the order of the names.
         List<String> joined =
-                resolver.resolve(asked).stream()
+                resolver.resolve(asked, List.of()).findings().stream()
                         .filter(f -> f.key().startsWith("run."))
                         .sorted(java.util.Comparator.comparing(Finding::key))
                         .map(Finding::value)
@@ -491,7 +500,7 @@ class ToolResolverTest {
         graalvm(25);
         shfmt("3.12.0");
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         String shfmt = "https://github.com/mvdan/sh/releases/download/v3.12.0/shfmt_v3.12.0_linux_";
         Map.of(
@@ -523,7 +532,7 @@ class ToolResolverTest {
         temurin(21);
         answers.replaceAll((address, answer) -> answer.replace("aarch64", "riscv64"));
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(only(all, "maven.java.version").note())
                 .as("the note beside the tool")
@@ -541,7 +550,7 @@ class ToolResolverTest {
         asked.add(finding("shfmt.version", "3.12.0", false));
         shfmt("3.12.0");
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(only(all, "run.4-shfmt").value())
                 .as("the pinned release's binary, checked by its digest")
@@ -559,7 +568,7 @@ class ToolResolverTest {
     void aShfmtNotFoundIsUnknownAndNothingStandsIn() {
         asked.add(finding("shfmt.version", "3.12.0", false));
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(all)
                 .as("no line and no package of another version")
@@ -578,7 +587,9 @@ class ToolResolverTest {
         asked.add(finding("shfmt.version", "", true));
         shfmt("3.12.0");
 
-        assertThat(resolver.resolve(asked)).as("what Detect left unknown stays").isEqualTo(asked);
+        assertThat(resolver.resolve(asked, List.of()).findings())
+                .as("what Detect left unknown stays")
+                .isEqualTo(asked);
     }
 
     private static final String PINNED_GRAAL =
@@ -607,7 +618,7 @@ class ToolResolverTest {
         asked.add(pin("g", PINNED_GRAAL));
         graalvm(25);
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(only(all, "run.1-graalvm-25.0.5.1").value())
                 .as("the pinned archive, checked against the pinned digest")
@@ -630,7 +641,7 @@ class ToolResolverTest {
         temurin(25);
         answers.replaceAll((address, answer) -> answer.replace("aarch64", "riscv64"));
 
-        assertThat(only(resolver.resolve(asked), "maven.java.version").note())
+        assertThat(only(resolver.resolve(asked, List.of()).findings(), "maven.java.version").note())
                 .as("the tool that stands for the JDK taken")
                 .contains("on arm64 the image build ends");
     }
@@ -643,7 +654,7 @@ class ToolResolverTest {
         asked.add(pin("t", PINNED_TEMURIN_21));
         temurin(21);
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(only(all, "run.1-java-21.0.4-7").value())
                 .as("nothing is put in its place")
@@ -662,7 +673,7 @@ class ToolResolverTest {
         asked.add(pin("arm", arm64));
         asked.add(pin("intel", PINNED_TEMURIN_21));
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(only(all, "run.1-java-21.0.4-7").value())
                 .as("each at its own processor, in whatever order the pom names them")
@@ -681,7 +692,7 @@ class ToolResolverTest {
         temurin(25);
         graalvm(25);
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(all)
                 .as("the open archive is installed nowhere")
@@ -710,7 +721,7 @@ class ToolResolverTest {
                 """
                         .formatted(SHA256));
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(all).as("not installed").noneMatch(f -> f.key().startsWith("run.2-graalvm"));
         assertThat(only(all, "graalvm.version"))
@@ -739,7 +750,7 @@ class ToolResolverTest {
                 """
                         .formatted(SHA256));
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(all).as("no JDK installed").noneMatch(f -> f.key().startsWith("run."));
         assertThat(only(all, packageKey))
@@ -759,7 +770,9 @@ class ToolResolverTest {
         asked.add(pin("t", PINNED_TEMURIN_21));
         temurin(17);
 
-        assertThat(only(resolver.resolve(asked), "run.1-java-21.0.4-7").value())
+        assertThat(
+                        only(resolver.resolve(asked, List.of()).findings(), "run.1-java-21.0.4-7")
+                                .value())
                 .as("a JDK builds lower releases")
                 .contains(PINNED_TEMURIN_21);
     }
@@ -772,7 +785,7 @@ class ToolResolverTest {
         asked.add(pin("t", PINNED_TEMURIN_21));
         temurin(25);
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(only(all, "run.1-java-25").value()).contains("https://github.com/j25.tgz");
         assertThat(only(all, "jdk.pin.t").note()).as("said why").contains("Java 25");
@@ -784,7 +797,9 @@ class ToolResolverTest {
         asked.add(finding("package.default-jdk-headless", "", true));
         asked.add(pin("t", PINNED_TEMURIN_21));
 
-        assertThat(only(resolver.resolve(asked), "run.1-java-21.0.4-7").value())
+        assertThat(
+                        only(resolver.resolve(asked, List.of()).findings(), "run.1-java-21.0.4-7")
+                                .value())
                 .as("the pin names the JDK outright")
                 .contains(PINNED_TEMURIN_21);
     }
@@ -798,7 +813,7 @@ class ToolResolverTest {
         asked.add(pin("b", PINNED_TEMURIN_25));
         temurin(21);
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(all)
                 .as("neither pin nor the vendor's newest is installed in its stead")
@@ -815,7 +830,7 @@ class ToolResolverTest {
         asked.add(pin("t", PINNED_TEMURIN_25));
         graalvm(25);
 
-        List<Finding> all = resolver.resolve(asked);
+        List<Finding> all = resolver.resolve(asked, List.of()).findings();
 
         assertThat(only(all, "run.1-java-25.0.5.1-2").value()).contains(PINNED_TEMURIN_25);
         assertThat(all).anyMatch(f -> f.key().startsWith("run.2-graalvm"));

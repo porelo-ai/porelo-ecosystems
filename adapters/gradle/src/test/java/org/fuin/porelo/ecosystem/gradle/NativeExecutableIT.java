@@ -1,6 +1,7 @@
 package org.fuin.porelo.ecosystem.gradle;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -19,6 +20,8 @@ import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystem;
 import org.fuin.porelo.ecosystem.api.Repository;
+import org.fuin.porelo.ecosystem.api.Resolution;
+import org.fuin.porelo.ecosystem.api.Tool;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -100,7 +103,7 @@ class NativeExecutableIT {
                 .as("the describe Porelo reads")
                 .isEqualTo(
                         "{\"adapter\":\"gradle\",\"services\":[{\"name\":\"build-tool\","
-                                + "\"contract\":\"Ecosystem\",\"version\":\"5.0\","
+                                + "\"contract\":\"Ecosystem\",\"version\":\"6.0\","
                                 + "\"functions\":[\"detect\",\"configure\",\"resolve\"],"
                                 + "\"credentialKinds\":[\"basic\",\"header\"]}]}");
     }
@@ -135,7 +138,7 @@ class NativeExecutableIT {
     @Test
     void theExecutableResolvesThroughTheProxyItIsGiven() throws Exception {
         Fixture f = checkout();
-        List<Finding> detected = f.detect().findings();
+        Detection detected = f.detect();
 
         // A proxy that writes down what it is asked, then hangs up.
         try (ServerSocket proxy = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
@@ -159,11 +162,21 @@ class NativeExecutableIT {
                             executable(),
                             root,
                             Map.of("HTTPS_PROXY", "http://127.0.0.1:" + proxy.getLocalPort()))) {
-                List<Finding> answered = adapter.resolve(f.checkout, f.home, detected);
+                Resolution resolved =
+                        adapter.resolve(f.checkout, f.home, detected.findings(), detected.tools());
+                List<Finding> answered = resolved.findings();
 
                 assertThat(asked.get(10, TimeUnit.SECONDS))
                         .as("a vendor, asked through the proxy")
                         .matches("CONNECT (services\\.gradle\\.org|api\\.adoptium\\.net):443 .*");
+                assertThat(resolved.tools())
+                        .as("each tool, whose package or wrapper brings what is asked")
+                        .allSatisfy(x -> assertThat(x.failure()).isEmpty())
+                        .extracting(Tool::key, Tool::asks)
+                        .containsExactlyElementsOf(
+                                detected.tools().stream()
+                                        .map(x -> tuple(x.key(), x.asks()))
+                                        .toList());
                 assertThat(answered)
                         .as("nothing fetched, and the JDK's package stays")
                         .noneMatch(x -> x.key().startsWith("run."))

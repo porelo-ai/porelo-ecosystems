@@ -6,14 +6,19 @@ import java.util.List;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Profile;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.Tool;
 import org.fuin.porelo.ecosystem.shared.Origin;
 import org.fuin.porelo.ecosystem.shared.Place;
+import org.fuin.porelo.ecosystem.shared.Tools;
 import org.fuin.porelo.ecosystem.shared.UnknownValue;
 import org.fuin.porelo.ecosystem.shared.Unplaced;
 import org.jspecify.annotations.Nullable;
 
 /** What a task's image must hold and how much memory the build asks, from the effective models. */
 final class ToolNeeds {
+    /** The key of GraalVM among the tools. */
+    static final String GRAALVM = "graalvm";
+
     private static final Place NOTHING_ASKED = new Place("pom.xml", 0, Origin.CHECKOUT);
 
     // One list for what every reader leaves out, so its notes keep the order the models are read
@@ -43,6 +48,39 @@ final class ToolNeeds {
         jdkPins.read(model, places);
         systemPackages.readProfilesLeftOff(model, parentsLeftOff, places);
         testMemory.read(model, places);
+    }
+
+    /**
+     * The tools of the answer, before any is looked up.
+     *
+     * @param findings what {@link #findings} answered
+     */
+    List<Tool> tools(List<Finding> findings) {
+        List<Tool> all = new ArrayList<>();
+        all.add(java.tool(jdkOf(findings), jdkPins.asks()));
+        all.add(
+                maven.tool(
+                        checkoutFiles.maven(),
+                        checkoutFiles.wrapperRuns(),
+                        checkoutFiles.wrapperPackages()));
+        if (systemPackages.nativeBuild() != null || !jdkPins.graalvm().isEmpty()) {
+            all.add(
+                    Tools.tool(
+                            GRAALVM,
+                            "GraalVM",
+                            "",
+                            Tools.NOT_LOOKED_UP,
+                            jdkPins.graalvm(),
+                            List.of()));
+        }
+        shfmt.tool().ifPresent(all::add);
+        return all;
+    }
+
+    private static List<Finding> jdkOf(List<Finding> findings) {
+        return findings.stream()
+                .filter(one -> one.key().equals(JavaUse.KEY) || ToolResolver.isJdkPackage(one))
+                .toList();
     }
 
     /** What a build may need that the answer leaves out, once for each place it stands. */

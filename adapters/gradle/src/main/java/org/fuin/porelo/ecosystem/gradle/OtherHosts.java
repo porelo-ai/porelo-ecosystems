@@ -140,7 +140,8 @@ final class OtherHosts {
                                         "documentation linked to by "
                                                 + name
                                                 + ", whose addresses went unread"
-                                                + OwnFile.HOST_OR_TOOL));
+                                                + OwnFile.HOST_OR_TOOL,
+                                        false));
                     }
                 });
     }
@@ -174,7 +175,8 @@ final class OtherHosts {
                                 0,
                                 "the wrapper's jar is not in the checkout, and where gradlew takes"
                                         + " it from went unread"
-                                        + OwnFile.HOST_OR_TOOL));
+                                        + OwnFile.HOST_OR_TOOL,
+                                false));
             }
         }
     }
@@ -255,7 +257,8 @@ final class OtherHosts {
                                 at.line(),
                                 "a toolchain only the build's code names in full, and no plugin that"
                                         + " downloads it; it must stand in the image"
-                                        + OwnFile.HOST_OR_TOOL));
+                                        + OwnFile.HOST_OR_TOOL,
+                                true));
                 continue;
             }
             unplaced.add(
@@ -264,7 +267,8 @@ final class OtherHosts {
                             at.line(),
                             "a toolchain the build's code names, which Gradle downloads in the task"
                                     + " by foojay's resolver: nobody checked that JDK, and it can be"
-                                    + " one open to Java4Shell (CVE-2026-114938)"));
+                                    + " one open to Java4Shell (CVE-2026-114938)",
+                            false));
             hosts.add(
                     "api.foojay.io",
                     at,
@@ -299,7 +303,8 @@ final class OtherHosts {
                             what
                                     + "and no toolchainUrl says where from; it must stand in the"
                                     + " image"
-                                    + OwnFile.HOST_OR_TOOL));
+                                    + OwnFile.HOST_OR_TOOL,
+                            true));
             return;
         }
         unplaced.add(
@@ -310,7 +315,8 @@ final class OtherHosts {
                                 + "which Gradle downloads in the task from "
                                 + String.join(" and ", from)
                                 + ": nobody checked that JDK, and it can be one open to Java4Shell"
-                                + " (CVE-2026-114938)"));
+                                + " (CVE-2026-114938)",
+                        false));
         from.forEach(host -> hosts.add(host, at, "the JDK of Gradle's daemon"));
         String vendors = VENDORS.get("JvmVendorSpec." + daemon.vendor().toUpperCase(Locale.ROOT));
         if (vendors != null) {

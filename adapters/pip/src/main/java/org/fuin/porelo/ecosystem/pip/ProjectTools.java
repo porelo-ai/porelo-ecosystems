@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.ecosystem.pip.ProjectFile.Written;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.Place;
+import org.fuin.porelo.ecosystem.shared.Tools;
 
 /** What a checkout is built with beside its Python: uv, make and a compiler. */
 final class ProjectTools {
@@ -79,6 +80,14 @@ final class ProjectTools {
                         asked.map(Written::text).orElse(""),
                         place,
                         "the project is set up for uv"));
+        Place at = place;
+        reading.tool(
+                "uv",
+                "uv",
+                "",
+                Tools.NOT_LOOKED_UP,
+                asked.flatMap(one -> Tools.ask(one.text(), at)).stream().toList(),
+                List.of());
         return true;
     }
 
@@ -132,7 +141,7 @@ final class ProjectTools {
                     reading.add(Answers.tool("env.CXX", "c++", place, why));
                 }
             } else if (COMPILES_RUST.contains(backend)) {
-                reading.hidden(
+                reading.failed(
                         project.file(),
                         requirement.line(),
                         "the build compiles Rust with " + backend + ", which is not installed");

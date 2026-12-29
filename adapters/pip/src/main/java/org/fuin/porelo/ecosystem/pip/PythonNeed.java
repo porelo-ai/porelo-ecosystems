@@ -7,12 +7,15 @@ import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.ToolAsk;
 import org.fuin.porelo.ecosystem.pip.ProjectFile.Written;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.BoundedFile;
 import org.fuin.porelo.ecosystem.shared.Origin;
 import org.fuin.porelo.ecosystem.shared.Place;
+import org.fuin.porelo.ecosystem.shared.Tools;
 import org.fuin.porelo.ecosystem.shared.Workflows;
 
 /**
@@ -22,6 +25,9 @@ import org.fuin.porelo.ecosystem.shared.Workflows;
 final class PythonNeed {
     /** The key that asks {@link ToolResolver} for a Python, its value the specifiers asked. */
     static final String VERSION = "python.version";
+
+    /** The key of Python among the tools. */
+    static final String TOOL = "python";
 
     private static final List<Integer> UBUNTU = List.of(3, 12, 3);
     private static final Pattern PINNED = Pattern.compile("(?:cpython-)?(3(?:\\.\\d{1,4}){0,2})");
@@ -35,13 +41,14 @@ final class PythonNeed {
     private final ProjectFile project;
     private final IniFile setup;
     private final List<Asked> asked = new ArrayList<>();
-    private boolean unread;
+    private final List<ToolAsk> asks = new ArrayList<>();
+    private String unread = "";
 
     /** What one place asks. */
-    private record Asked(VersionRange range, Place place, String where) {}
+    private record Asked(VersionRange range, Place place, String where, String written) {}
 
     /** A series such as 3.13 that the project says it runs on. */
-    private record Named(List<Integer> series, Place place, String where) {
+    private record Named(List<Integer> series, Place place, String where, String written) {
         String text() {
             return series.get(0) + "." + series.get(1);
         }
@@ -62,7 +69,14 @@ final class PythonNeed {
     boolean collect(boolean uv) {
         read(uv);
         List<Named> workflows = workflows();
-        if (asked.isEmpty() && !unread) {
+        Workflows.unread(reading.checkout())
+                .forEach(
+                        one ->
+                                reading.failed(
+                                        reading.checkout().resolve(one.place().file()),
+                                        0,
+                                        one.note()));
+        if (asked.isEmpty() && unread.isEmpty()) {
             (workflows.isEmpty() ? classifiers() : workflows)
                     .stream()
                             .max(
@@ -70,12 +84,15 @@ final class PythonNeed {
                                             .thenComparing(newest()))
                             .ifPresent(
                                     one ->
-                                            asked.add(
+                                            add(
                                                     new Asked(
                                                             VersionRange.of(
                                                                     "==" + one.text() + ".*"),
                                                             one.place(),
-                                                            one.where())));
+                                                            one.where(),
+                                                            one.written())));
+            workflows.forEach(
+                    one -> asks.addAll(Tools.ask(one.written(), one.place()).stream().toList()));
         }
         // pip installs a dependency group from 25.1 on; Ubuntu's is 24.0.
         boolean groups = !uv && project.holds("dependency-groups");
@@ -83,12 +100,32 @@ final class PythonNeed {
         Place place = place(groups);
         if (ubuntus) {
             // python-is-python3 is the command 'python', which Ubuntu lacks.
-            for (String name :
-                    List.of("python3", "python3-pip", "python3-venv", "python-is-python3")) {
-                reading.add(Answers.imagePackage(name, place, why() + "; Ubuntu's 3.12 is enough"));
-            }
+            List<Finding> packages =
+                    Stream.of("python3", "python3-pip", "python3-venv", "python-is-python3")
+                            .map(
+                                    name ->
+                                            Answers.imagePackage(
+                                                    name,
+                                                    place,
+                                                    why() + "; Ubuntu's 3.12 is enough"))
+                            .toList();
+            packages.forEach(reading::add);
+            reading.tool(
+                    TOOL,
+                    "Python",
+                    "3.12",
+                    Tools.both(unread, otherwise(asks, UBUNTU)),
+                    asks,
+                    packages);
         } else {
             fetched(place, groups, workflows);
+            reading.tool(
+                    TOOL,
+                    "Python",
+                    "",
+                    unread.isEmpty() ? Tools.NOT_LOOKED_UP : unread,
+                    asks,
+                    List.of());
         }
         // Ubuntu's pip refuses to install without it. As the site folder is root's, pip then
         // installs into ~/.local, whose bin stands on a task's path.
@@ -117,8 +154,39 @@ final class PythonNeed {
         if (newest.isPresent() && !range.exact() && reaches(range, newest.get().series())) {
             range = range.and(VersionRange.of("<=" + newest.get().text() + ".*"));
             note.append("; ").append(newest.get().where()).append(", the newest named");
+            asks.addAll(Tools.ask(newest.get().written(), newest.get().place()).stream().toList());
         }
         reading.add(Answers.tool(VERSION, range.written(), place, note.toString()));
+    }
+
+    /**
+     * What differs where a place asks for one patch and another is there; empty where none does.
+     *
+     * @param asks what the places ask
+     * @param version the version there
+     */
+    static String otherwise(List<ToolAsk> asks, List<Integer> version) {
+        return asks.stream()
+                .map(ToolAsk::value)
+                .filter(value -> namesAnotherPatch(value, version))
+                .findFirst()
+                .map(value -> value + " is asked, and the vendor offers only a newer patch of it")
+                .orElse("");
+    }
+
+    private static boolean namesAnotherPatch(String asked, List<Integer> version) {
+        try {
+            VersionRange range = VersionRange.of(asked.replaceFirst("^cpython-", ""));
+            // One of another series is another job's, not the one that decided.
+            return range.orNewerPatch().allows(version) && !range.allows(version);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private void add(Asked one) {
+        asked.add(one);
+        asks.addAll(Tools.ask(one.written(), one.place()).stream().toList());
     }
 
     private static boolean reaches(VersionRange range, List<Integer> series) {
@@ -137,7 +205,7 @@ final class PythonNeed {
 
     private String why() {
         if (asked.isEmpty()) {
-            return unread
+            return !unread.isEmpty()
                     ? "the Python asked could not be read"
                     : "nothing in the checkout names a Python";
         }
@@ -172,7 +240,8 @@ final class PythonNeed {
                 take(
                         VersionRange.of("==" + named + (patch ? "" : ".*")),
                         place,
-                        ".python-version names " + named);
+                        ".python-version names " + named,
+                        version);
                 if (uv && patch) {
                     reading.leftOut(
                             file,
@@ -181,7 +250,7 @@ final class PythonNeed {
                                     + " one, uv runs only with UV_PYTHON naming the series");
                 }
             } else {
-                unknown(place, ".python-version names no release of CPython");
+                unknown(place, ".python-version names no release of CPython", version);
             }
             // The first is the one 'python' stands for.
             return;
@@ -195,16 +264,16 @@ final class PythonNeed {
     private void specifier(String text, Place place) {
         try {
             VersionRange range = VersionRange.of(text);
-            take(range, place, place.file() + " asks " + range.written());
+            take(range, place, place.file() + " asks " + range.written(), text);
         } catch (IllegalArgumentException e) {
-            unknown(place, "the Python asked is written in a form that is not read");
+            unknown(place, "the Python asked is written in a form that is not read", text);
         }
     }
 
     // The vendor keeps only the newest patch of each series.
-    private void take(VersionRange range, Place place, String where) {
+    private void take(VersionRange range, Place place, String where, String written) {
         VersionRange newer = range.orNewerPatch();
-        asked.add(
+        add(
                 new Asked(
                         newer,
                         place,
@@ -212,11 +281,13 @@ final class PythonNeed {
                                 + (newer.equals(range)
                                         ? ""
                                         : ", in whose place a newer patch of it stands, as no"
-                                                + " older one is offered")));
+                                                + " older one is offered"),
+                        written));
     }
 
-    private void unknown(Place place, String note) {
-        unread = true;
+    private void unknown(Place place, String note, String written) {
+        unread = Tools.both(unread, place.file() + ": " + note);
+        asks.addAll(Tools.ask(written, place).stream().toList());
         reading.add(Answers.unknown(Finding.Part.TOOLS, "python.asked", place, note));
     }
 
@@ -239,7 +310,8 @@ final class PythonNeed {
                     new Named(
                             VersionRange.numbers(series.group(1)),
                             place,
-                            "the classifiers name " + series.group(1)));
+                            "the classifiers name " + series.group(1),
+                            series.group(1)));
         }
     }
 
@@ -253,7 +325,8 @@ final class PythonNeed {
                         new Named(
                                 VersionRange.numbers(series.group(1)),
                                 input.place(),
-                                input.place().file() + " sets up Python " + series.group(1)));
+                                input.place().file() + " sets up Python " + series.group(1),
+                                input.value()));
             }
         }
         return named;

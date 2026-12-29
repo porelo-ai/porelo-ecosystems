@@ -7,6 +7,7 @@ import static org.fuin.porelo.ecosystem.maven.Fixture.properties;
 import java.io.IOException;
 import java.util.List;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.Unplaced;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -342,11 +343,18 @@ class WhatTheImageInstallsTest extends DetectionCase {
                 .isTrue();
     }
 
+    private Unplaced notRead(String what) {
+        return detect().unplaced().stream()
+                .filter(x -> x.failure() && x.note().startsWith(what))
+                .findFirst()
+                .orElseThrow();
+    }
+
     /** Harm prevented: the image holds a Maven with no JDK, which cannot start at all. */
     @Test
     void aParentNotFoundStillGetsTheHighestPackagedJdkAtItsLine() throws IOException {
         f.pom("pom.xml", project("child", Fixture.parent("absent", "")));
-        Finding parent = only("unknown.org.example:absent:1");
+        Unplaced parent = notRead("org.example:absent:1");
 
         Finding jdk = standIn();
 
@@ -374,11 +382,7 @@ class WhatTheImageInstallsTest extends DetectionCase {
     @Test
     void aMissingModuleStillGetsAJdkAtItsLine() throws IOException {
         f.pom("pom.xml", project("child", "<modules><module>gone</module></modules>"));
-        Finding module =
-                detect().findings().stream()
-                        .filter(x -> x.unknown() && x.key().contains("module gone"))
-                        .findFirst()
-                        .orElseThrow();
+        Unplaced module = notRead("module gone");
 
         Finding jdk = standIn();
 

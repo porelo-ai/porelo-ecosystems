@@ -2,6 +2,7 @@ package org.fuin.porelo.ecosystem.maven;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.fuin.porelo.ecosystem.maven.Fixture.project;
 import static org.fuin.porelo.ecosystem.maven.Fixture.properties;
 import static org.fuin.porelo.ecosystem.maven.Fixture.repository;
@@ -26,6 +27,8 @@ import org.fuin.porelo.ecosystem.api.InstalledEcosystem;
 import org.fuin.porelo.ecosystem.api.OfferGone;
 import org.fuin.porelo.ecosystem.api.Offers;
 import org.fuin.porelo.ecosystem.api.Repository;
+import org.fuin.porelo.ecosystem.api.Resolution;
+import org.fuin.porelo.ecosystem.api.Tool;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -103,7 +106,7 @@ class NativeExecutableIT {
                 .as("the describe Porelo reads, as the JVM build answers it")
                 .isEqualTo(
                         "{\"adapter\":\"maven\",\"services\":[{\"name\":\"build-tool\","
-                                + "\"contract\":\"Ecosystem\",\"version\":\"5.0\","
+                                + "\"contract\":\"Ecosystem\",\"version\":\"6.0\","
                                 + "\"functions\":[\"detect\",\"configure\",\"resolve\","
                                 + "\"offered-credentials\",\"offered-secret\"],"
                                 + "\"credentialKinds\":[\"basic\",\"header\"]}]}");
@@ -197,7 +200,7 @@ class NativeExecutableIT {
     void theExecutableResolvesThroughTheProxyItIsGiven() throws Exception {
         Fixture f = checkout();
         Path installed = executable();
-        List<Finding> detected = new MavenEcosystem().detect(f.checkout, f.home).findings();
+        Detection detected = new MavenEcosystem().detect(f.checkout, f.home);
 
         // A proxy that writes down what it is asked, then hangs up.
         try (ServerSocket proxy = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
@@ -221,7 +224,9 @@ class NativeExecutableIT {
                             installed,
                             root,
                             Map.of("HTTPS_PROXY", "http://127.0.0.1:" + proxy.getLocalPort()))) {
-                List<Finding> answered = adapter.resolve(f.checkout, f.home, detected);
+                Resolution resolved =
+                        adapter.resolve(f.checkout, f.home, detected.findings(), detected.tools());
+                List<Finding> answered = resolved.findings();
 
                 assertThat(asked.get(10, TimeUnit.SECONDS))
                         .as("the first vendor, asked through the proxy")
@@ -235,6 +240,14 @@ class NativeExecutableIT {
                                         assertThat(x.note())
                                                 .as("what was asked, and why it is not there")
                                                 .contains("api.adoptium.net did not answer"));
+                assertThat(resolved.tools())
+                        .as("each tool, whose package or wrapper brings what is asked")
+                        .allSatisfy(x -> assertThat(x.failure()).isEmpty())
+                        .extracting(Tool::key, Tool::asks)
+                        .containsExactlyElementsOf(
+                                detected.tools().stream()
+                                        .map(x -> tuple(x.key(), x.asks()))
+                                        .toList());
                 assertThat(answered)
                         .as("nothing fetched")
                         .noneMatch(x -> x.key().startsWith("run."));

@@ -15,9 +15,19 @@ final class LeftOut {
     private final List<Unplaced> unplaced = new ArrayList<>();
     private final Set<String> seen = new HashSet<>();
 
+    /** Takes a remark. */
     void add(Place place, String note) {
-        if (seen.add(place.file() + "\n" + note)) {
-            unplaced.add(new Unplaced(note, place));
+        add(Unplaced.remark(note, place));
+    }
+
+    /** Takes what the build needs and a task will not have. */
+    void failed(Place place, String note) {
+        add(Unplaced.failure(note, place));
+    }
+
+    private void add(Unplaced one) {
+        if (seen.add(one.place().file() + "\n" + one.note())) {
+            unplaced.add(one);
         }
     }
 

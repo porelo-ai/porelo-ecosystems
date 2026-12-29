@@ -234,7 +234,7 @@ final class HostCollector {
         }
         if (HostUrl.isLocalFile(url)) {
             unplaced.add(
-                    new Unplaced(
+                    Unplaced.remark(
                             "repository "
                                     + id
                                     + " is a local file URL and needs no host; its path must exist in the task",

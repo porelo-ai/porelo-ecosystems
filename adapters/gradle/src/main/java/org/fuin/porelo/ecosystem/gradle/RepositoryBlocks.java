@@ -131,7 +131,8 @@ final class RepositoryBlocks {
                                     at.line(),
                                     "a repository whose address the build's code makes, so its host"
                                             + " is unknown"
-                                            + OwnFile.HOST_OR_TOOL));
+                                            + OwnFile.HOST_OR_TOOL,
+                                    false));
             case Address.Read.Known known -> declare(known.address(), at, condition);
         }
     }
@@ -230,7 +231,8 @@ final class RepositoryBlocks {
                                 + " them, so a build in a task stops until "
                                 + String.join(" and ", names)
                                 + " are set there, to any value: Porelo's broker adds the real"
-                                + " one"));
+                                + " one",
+                        true));
     }
 
     private Place at(Script script, int offset) {

@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Optional;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.shared.Answers;
+import org.fuin.porelo.ecosystem.shared.Asked;
 import org.fuin.porelo.ecosystem.shared.BoundedFile;
 import org.jspecify.annotations.Nullable;
 import org.tomlj.Toml;
@@ -23,11 +24,11 @@ final class MisePin {
     private MisePin() {}
 
     /** The Node the first of the two files names that names one, or that it cannot be read. */
-    static Optional<Finding> of(Checkout checkout) {
+    static Optional<Asked> of(Checkout checkout) {
         return FILES.stream().flatMap(name -> in(checkout, name).stream()).findFirst();
     }
 
-    private static Optional<Finding> in(Checkout checkout, String name) {
+    private static Optional<Asked> in(Checkout checkout, String name) {
         Path file = checkout.file(name);
         if (BoundedFile.unreadable(file, BoundedFile.BY_HAND)) {
             return unknown(checkout, file, 0, name + " is too large or cannot be read");
@@ -52,7 +53,7 @@ final class MisePin {
     }
 
     // Written as a text, as a table with a version, or as an array whose first is the default.
-    private static Optional<Finding> node(
+    private static Optional<Asked> node(
             Checkout checkout, Path file, String name, String text, TomlTable tools) {
         for (String tool : NAMES) {
             List<String> key = List.of(tool);
@@ -71,7 +72,9 @@ final class MisePin {
                 line = value == null ? line : line(table.inputPositionOf(version));
             }
             return value instanceof String asked && !asked.isBlank()
-                    ? Optional.of(NodeNeed.asked(asNvmWrites(asked), checkout.at(file, line), name))
+                    ? Optional.of(
+                            NodeNeed.asked(
+                                    asked, asNvmWrites(asked), checkout.at(file, line), name))
                     : unknown(checkout, file, line, name + " names no version or range");
         }
         return Optional.empty();
@@ -94,9 +97,11 @@ final class MisePin {
         return plain.equals("lts") ? NodeNeed.NEWEST_LTS : plain.replaceFirst("^lts-", "lts/");
     }
 
-    private static Optional<Finding> unknown(Checkout checkout, Path file, int line, String note) {
+    private static Optional<Asked> unknown(Checkout checkout, Path file, int line, String note) {
         return Optional.of(
-                Answers.unknown(Finding.Part.TOOLS, NodeNeed.KEY, checkout.at(file, line), note));
+                Asked.byNobody(
+                        Answers.unknown(
+                                Finding.Part.TOOLS, NodeNeed.KEY, checkout.at(file, line), note)));
     }
 
     private static int line(@Nullable TomlPosition position) {

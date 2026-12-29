@@ -34,7 +34,7 @@ class GradleEcosystemTest extends DetectionCase {
                                                 "contract",
                                                 "Ecosystem",
                                                 "version",
-                                                "5.0",
+                                                "6.0",
                                                 "functions",
                                                 List.of("detect", "configure", "resolve"),
                                                 "credentialKinds",

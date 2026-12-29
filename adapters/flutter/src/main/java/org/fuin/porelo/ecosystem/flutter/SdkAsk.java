@@ -3,8 +3,10 @@ package org.fuin.porelo.ecosystem.flutter;
 import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.ToolAsk;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.Place;
+import org.fuin.porelo.ecosystem.shared.Tools;
 import org.fuin.porelo.ecosystem.shared.Unplaced;
 import org.jspecify.annotations.Nullable;
 
@@ -15,6 +17,7 @@ final class SdkAsk {
     private static final String NO_VERSION = "no version constraint stands here";
 
     private final String key;
+    private final List<ToolAsk> asks = new ArrayList<>();
     private final List<Constraint> constraints = new ArrayList<>();
     private final List<Place> withoutVersion = new ArrayList<>();
     private @Nullable Finding unreadable;
@@ -23,20 +26,33 @@ final class SdkAsk {
         this.key = key;
     }
 
-    void add(SdkRange range, Place place) {
+    /**
+     * Takes what a line asks.
+     *
+     * @param written as the file writes it, empty when it only needs the SDK
+     */
+    void add(SdkRange range, Place place, String written) {
+        asks.addAll(Tools.ask(written, place).stream().toList());
         constraints.add(new Constraint(range, place));
     }
 
     /** Keeps a line whose text is no constraint, such as a template's: it narrows no other. */
-    void addWithoutVersion(Place place) {
+    void addWithoutVersion(Place place, String written) {
+        asks.addAll(Tools.ask(written, place).stream().toList());
         withoutVersion.add(place);
     }
 
     /** Keeps the first pin that cannot be read: what it allows is never guessed. */
-    void unreadable(Place place, String note) {
+    void unreadable(Place place, String note, String written) {
+        asks.addAll(Tools.ask(written, place).stream().toList());
         if (unreadable == null) {
             unreadable = Answers.unknown(Finding.Part.TOOLS, key, place, note);
         }
+    }
+
+    /** Every place that asks, each as it writes it. */
+    List<ToolAsk> asks() {
+        return List.copyOf(asks);
     }
 
     boolean isEmpty() {
@@ -48,7 +64,7 @@ final class SdkAsk {
         return constraints.isEmpty()
                 ? List.of()
                 : withoutVersion.stream()
-                        .map(at -> new Unplaced(NO_VERSION + ", so it is left out", at))
+                        .map(at -> Unplaced.remark(NO_VERSION + ", so it is left out", at))
                         .toList();
     }
 

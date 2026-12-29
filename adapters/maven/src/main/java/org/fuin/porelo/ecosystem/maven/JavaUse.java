@@ -18,12 +18,18 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.function.IntPredicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.apache.maven.model.Model;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.Tool;
+import org.fuin.porelo.ecosystem.api.ToolAsk;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.Place;
+import org.fuin.porelo.ecosystem.shared.Tools;
 import org.fuin.porelo.ecosystem.shared.UnknownValue;
 import org.jspecify.annotations.Nullable;
 
@@ -31,6 +37,12 @@ import org.jspecify.annotations.Nullable;
 final class JavaUse {
     /** The adapter's own: what another adapter reads of the same checkout may differ. */
     static final String KEY = "maven.java.version";
+
+    /** The key of the JDK among the tools. */
+    static final String TOOL = "java";
+
+    private static final Pattern PACKAGED =
+            Pattern.compile("package\\.openjdk-(\\d+)-jdk-headless");
 
     // The JDKs Ubuntu 24.04, Porelo's default image, packages, as measured; a JDK compiles older
     // releases.
@@ -40,6 +52,7 @@ final class JavaUse {
 
     private record StatedJava(JavaNeed need, Place place, String source) {}
 
+    private final List<ToolAsk> asks = new ArrayList<>();
     private final List<StatedJava> javaStated = new ArrayList<>();
     private @Nullable Finding javaUnknown;
 
@@ -116,6 +129,51 @@ final class JavaUse {
                             "Maven runs on a JDK, and no Java release is asked for"));
         }
         return all;
+    }
+
+    /**
+     * The JDK as a tool, in the release of the package that sets it up until a lookup finds one.
+     *
+     * @param findings what {@link #findings} answered
+     * @param pinned what the poms pin, which asks too
+     */
+    Tool tool(List<Finding> findings, List<ToolAsk> pinned) {
+        List<Finding> packages =
+                findings.stream()
+                        .filter(one -> !one.unknown() && one.key().startsWith("package."))
+                        .toList();
+        // The JDK a default package brings is chosen by nobody, so no release is named.
+        String release =
+                packages.stream()
+                        .map(one -> PACKAGED.matcher(one.key()))
+                        .filter(Matcher::matches)
+                        .map(one -> one.group(1))
+                        .findFirst()
+                        .orElse("");
+        String unknown =
+                findings.stream()
+                        .filter(one -> one.unknown() && one.key().equals(KEY))
+                        .map(JavaUse::said)
+                        .findFirst()
+                        .orElse(javaUnknown == null ? "" : said(javaUnknown));
+        return Tools.tool(
+                TOOL,
+                "Java",
+                release,
+                packages.isEmpty() && unknown.isEmpty() ? Tools.NOT_LOOKED_UP : unknown,
+                Stream.concat(asks.stream(), pinned.stream()).toList(),
+                packages);
+    }
+
+    /** Whether a JDK's release meets what a place asks; one that cannot be compared is met. */
+    static boolean meets(ToolAsk ask, String release) {
+        return JavaNeed.of(ask.value())
+                .map(need -> need.allows(Integer.parseInt(release)))
+                .orElse(true);
+    }
+
+    private static String said(Finding unknown) {
+        return unknown.file() + ":" + unknown.line() + ": " + unknown.note();
     }
 
     /** The Java asked for and its package, from all a build states together. */
@@ -227,6 +285,7 @@ final class JavaUse {
 
     // The highest of all modules: that JDK builds them all, and a lower one does not.
     private void takeJava(String written, Place place, String source) {
+        asks.addAll(Tools.ask(written, place).stream().toList());
         if (written.contains("${")) {
             javaUnknown =
                     Answers.unknown(

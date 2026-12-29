@@ -14,6 +14,8 @@ import org.fuin.porelo.ecosystem.api.EcosystemRefused;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.api.Repository;
+import org.fuin.porelo.ecosystem.api.Resolution;
+import org.fuin.porelo.ecosystem.api.Tool;
 import org.fuin.porelo.ecosystem.api.Unplaced;
 import org.fuin.porelo.ecosystem.shared.FilePlaces;
 import org.fuin.porelo.ecosystem.shared.Vendors;
@@ -131,19 +133,24 @@ public final class FlutterEcosystem implements Ecosystem {
         }
         FlutterNeeds needs = FlutterNeeds.of(checkout, home, packages);
         return new Detection(
+                needs.kind(),
                 needs.findings(),
+                needs.tools(),
                 needs.unplaced().stream()
                         .map(
                                 one ->
                                         new Unplaced(
-                                                one.place().file(), one.place().line(), one.note()))
+                                                one.place().file(),
+                                                one.place().line(),
+                                                one.note(),
+                                                one.failure()))
                         .distinct()
                         .toList());
     }
 
     @Override
-    public List<Finding> resolve(Path directory, Path home, List<Finding> findings) {
-        return vendors.ask(fetch -> new SdkResolver(fetch).resolve(findings));
+    public Resolution resolve(Path directory, Path home, List<Finding> findings, List<Tool> tools) {
+        return vendors.ask(fetch -> new SdkResolver(fetch).resolve(findings, tools));
     }
 
     /**

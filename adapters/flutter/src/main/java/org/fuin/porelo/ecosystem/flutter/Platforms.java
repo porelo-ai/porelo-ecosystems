@@ -44,7 +44,7 @@ final class Platforms {
         return first(members, "android/build.gradle", "android/build.gradle.kts").stream()
                 .map(
                         file ->
-                                new Unplaced(
+                                Unplaced.failure(
                                         "an Android build needs the Android SDK, whose license"
                                                 + " only a person can accept; it is not installed",
                                         places.of(file, 1)))

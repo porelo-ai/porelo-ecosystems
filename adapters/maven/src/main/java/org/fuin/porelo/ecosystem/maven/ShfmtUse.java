@@ -5,19 +5,28 @@ import static org.fuin.porelo.ecosystem.maven.PluginSettings.configurations;
 import static org.fuin.porelo.ecosystem.maven.PluginSettings.location;
 import static org.fuin.porelo.ecosystem.maven.PluginSettings.managedConfigurations;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.apache.maven.model.Model;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.Tool;
+import org.fuin.porelo.ecosystem.api.ToolAsk;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.Origin;
 import org.fuin.porelo.ecosystem.shared.Place;
+import org.fuin.porelo.ecosystem.shared.Tools;
 import org.jspecify.annotations.Nullable;
 
 /** The shfmt Spotless checks shell scripts against, which it runs from the path. */
 final class ShfmtUse {
+    /** The key of shfmt among the tools. */
+    static final String TOOL = "shfmt";
+
     private final LeftOut leftOut;
+    private final List<ToolAsk> asks = new ArrayList<>();
     private @Nullable Finding shfmt;
 
     ShfmtUse(LeftOut leftOut) {
@@ -26,16 +35,17 @@ final class ShfmtUse {
 
     // Spotless runs shfmt from the path and fetches none, so the image needs the exact one.
     void read(Model model, Places places) {
-        if (shfmt != null) {
-            return;
-        }
         Optional<Xpp3Dom> used =
                 configurations(model, SPOTLESS).stream()
                         .map(ShfmtUse::shfmtStep)
                         .filter(Objects::nonNull)
                         .findFirst();
         if (used.isPresent()) {
-            shfmt = shfmtVersion(used.get(), places);
+            // The first decides; what another module asks is kept beside it.
+            Finding asked = shfmtVersion(used.get(), places);
+            shfmt = shfmt == null ? asked : shfmt;
+        }
+        if (shfmt != null) {
             return;
         }
         managedConfigurations(model, SPOTLESS).stream()
@@ -45,6 +55,20 @@ final class ShfmtUse {
                 .filter(Objects::nonNull)
                 .findFirst()
                 .ifPresent(version -> nameManagedShfmt(version, places));
+    }
+
+    /** The shfmt as a tool, none when no build runs one. */
+    Optional<Tool> tool() {
+        return Optional.ofNullable(shfmt)
+                .map(
+                        one ->
+                                Tools.tool(
+                                        TOOL,
+                                        "shfmt",
+                                        "",
+                                        one.unknown() ? one.note() : Tools.NOT_LOOKED_UP,
+                                        asks,
+                                        List.of()));
     }
 
     /** The shfmt a build runs, or null when none runs. */
@@ -57,7 +81,7 @@ final class ShfmtUse {
         return shell == null ? null : shell.getChild("shfmt");
     }
 
-    private static Finding shfmtVersion(Xpp3Dom step, Places places) {
+    private Finding shfmtVersion(Xpp3Dom step, Places places) {
         Xpp3Dom version = step.getChild("version");
         String written = version == null ? null : version.getValue();
         if (written == null || written.isBlank()) {
@@ -70,6 +94,7 @@ final class ShfmtUse {
         }
         Place place = places.of(location(version));
         String plain = written.strip();
+        asks.addAll(Tools.ask(plain, place).stream().toList());
         if (plain.contains("${")) {
             return Answers.unknown(
                     Finding.Part.TOOLS,

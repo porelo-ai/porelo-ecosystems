@@ -1,12 +1,10 @@
 package org.fuin.porelo.ecosystem.shared;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.fuin.porelo.ecosystem.api.EcosystemProtocol;
-import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.forge.http.HttpObserver;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
@@ -61,10 +59,11 @@ public final class Vendors {
     /**
      * Makes tools exact in one call, whose connections end with it.
      *
+     * @param <T> what it answers
      * @param resolving what asks, given how an address is read
      * @return its answer; with a proxy that cannot be read, each request fails and says so
      */
-    public List<Finding> ask(Function<VendorFetch, List<Finding>> resolving) {
+    public <T> T ask(Function<VendorFetch, T> resolving) {
         Map<String, String> proxies = new LinkedHashMap<>();
         for (String name : EcosystemProtocol.PROXY_VARIABLES) {
             String value = environment.apply(name);

@@ -11,16 +11,30 @@ import java.util.Set;
 import java.util.TreeSet;
 import org.apache.maven.model.Model;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.ToolAsk;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.JdkPin;
 import org.fuin.porelo.ecosystem.shared.Place;
 import org.fuin.porelo.ecosystem.shared.ToolUnavailable;
+import org.fuin.porelo.ecosystem.shared.Tools;
 
 /** The JDKs a build's poms pin by address and digest in their properties. */
 final class JdkPins {
     private final LeftOut leftOut;
+    private final List<ToolAsk> asks = new ArrayList<>();
+    private final List<ToolAsk> graalvm = new ArrayList<>();
     // Each JDK a pom pins by address and digest, once for each such pair.
     private final Map<String, Finding> jdkPins = new LinkedHashMap<>();
+
+    /** The version of each pin taken, with its place. */
+    List<ToolAsk> asks() {
+        return List.copyOf(asks);
+    }
+
+    /** The same of the pins that are a GraalVM. */
+    List<ToolAsk> graalvm() {
+        return List.copyOf(graalvm);
+    }
 
     JdkPins(LeftOut leftOut) {
         this.leftOut = leftOut;
@@ -40,7 +54,7 @@ final class JdkPins {
             }
             Place place = propertyPlace(model, name, places);
             if (digest.isEmpty()) {
-                leftOut.add(
+                leftOut.failed(
                         place,
                         "a JDK is pinned by the property "
                                 + name
@@ -61,6 +75,11 @@ final class JdkPins {
                 for (int n = 2; used.contains(key); n++) {
                     key = "jdk.pin." + prefix + "." + n;
                 }
+                List<ToolAsk> ask = Tools.ask(pin.download().version(), place).stream().toList();
+                asks.addAll(ask);
+                if (pin.vendor().equals("GraalVM")) {
+                    graalvm.addAll(ask);
+                }
                 jdkPins.put(
                         value,
                         Answers.tool(
@@ -76,7 +95,7 @@ final class JdkPins {
                                         + name
                                         + " and its digest pin"));
             } catch (ToolUnavailable e) {
-                leftOut.add(
+                leftOut.failed(
                         place,
                         "a JDK is pinned by the property "
                                 + name

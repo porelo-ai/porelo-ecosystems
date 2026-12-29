@@ -97,6 +97,15 @@ final class MavenDownloads {
         }
     }
 
+    /** Whether a Maven meets what a place asks; one that cannot be compared is met. */
+    static boolean meets(String asked, String version) {
+        try {
+            return rangeOf(asked).containsVersion(new DefaultArtifactVersion(version));
+        } catch (ToolUnavailable e) {
+            return true;
+        }
+    }
+
     private static VersionRange rangeOf(String asked) {
         String written = asked.strip();
         boolean range = written.startsWith("[") || written.startsWith("(");

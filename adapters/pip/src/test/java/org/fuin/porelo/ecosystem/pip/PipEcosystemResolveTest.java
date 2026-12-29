@@ -47,7 +47,8 @@ class PipEcosystemResolveTest {
                                 },
                                 LimitFactors.DEFAULT))
                 .withLimits(slow)
-                .resolve(NOWHERE, NOWHERE, ASKED);
+                .resolve(NOWHERE, NOWHERE, ASKED, List.of())
+                .findings();
 
         assertThat(handed).as("as --limits named them").containsExactly(slow);
     }
@@ -77,7 +78,8 @@ class PipEcosystemResolveTest {
                                     };
                                 },
                                 LimitFactors.DEFAULT))
-                .resolve(NOWHERE, NOWHERE, ASKED);
+                .resolve(NOWHERE, NOWHERE, ASKED, List.of())
+                .findings();
 
         assertThat(handed)
                 .as("the proxy settings, as they stand in the environment")
@@ -100,7 +102,8 @@ class PipEcosystemResolveTest {
                                                         limits,
                                                         HttpObserver.NONE),
                                         LimitFactors.DEFAULT))
-                        .resolve(NOWHERE, NOWHERE, ASKED);
+                        .resolve(NOWHERE, NOWHERE, ASKED, List.of())
+                        .findings();
 
         assertThat(answered)
                 .as("one finding, with nothing installed")

@@ -189,7 +189,7 @@ final class ContainerUse {
         for (Path source : sources) {
             Optional<String> text = BoundedFile.text(source, BoundedFile.BY_HAND);
             if (text.isEmpty()) {
-                add(
+                notRead(
                         places.of(source, 0),
                         "this source is too large or cannot be read, so the container images it"
                                 + " names are not in this answer");
@@ -234,7 +234,7 @@ final class ContainerUse {
                                 return FileVisitResult.CONTINUE;
                             }
                             if (sources.size() == MOST_SOURCES) {
-                                add(
+                                notRead(
                                         places.of(folder, 0),
                                         "this folder holds more than "
                                                 + MOST_SOURCES
@@ -252,7 +252,7 @@ final class ContainerUse {
                         }
                     });
         } catch (IOException e) {
-            add(
+            notRead(
                     places.of(folder, 0),
                     "this folder cannot be read whole, so the container images its sources name"
                             + " may be missing in this answer");
@@ -338,8 +338,16 @@ final class ContainerUse {
 
     // One line per pom and statement, however many artifacts or lines stand there.
     private void add(Place place, String note) {
-        if (seen.add(place.file() + "\n" + note)) {
-            unplaced.add(new Unplaced(note, place));
+        add(Unplaced.remark(note, place));
+    }
+
+    private void notRead(Place place, String note) {
+        add(Unplaced.failure(note, place));
+    }
+
+    private void add(Unplaced one) {
+        if (seen.add(one.place().file() + "\n" + one.note())) {
+            unplaced.add(one);
         }
     }
 }

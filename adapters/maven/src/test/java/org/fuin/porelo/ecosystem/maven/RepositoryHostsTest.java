@@ -361,9 +361,13 @@ class RepositoryHostsTest {
             assertThat(answer.toString())
                     .as("the file's content appears nowhere")
                     .doesNotContain("local-file-content");
-            assertThat(answer.unknowns())
+            assertThat(answer.unplaced())
                     .as("the pom is refused by name")
-                    .anyMatch(u -> u.what().equals("pom.xml") && u.why().contains("DTD"));
+                    .anyMatch(
+                            u ->
+                                    u.failure()
+                                            && u.place().file().equals("pom.xml")
+                                            && u.note().contains("DTD"));
         }
 
         @Test
@@ -386,18 +390,26 @@ class RepositoryHostsTest {
                                     + "]><project><name>&j;</name></project>")
                     .pom("pom.xml", project("root", "  <modules><module>sub</module></modules>"));
 
-            assertThat(f.answer().unknowns())
+            assertThat(f.answer().unplaced())
                     .as("named, and the rest of the checkout still answered")
-                    .anyMatch(u -> u.what().equals("sub/pom.xml") && u.why().contains("DTD"));
+                    .anyMatch(
+                            u ->
+                                    u.failure()
+                                            && u.place().file().equals("sub/pom.xml")
+                                            && u.note().contains("DTD"));
         }
 
         @Test
         void aPomOverTheLimitIsRefusedWithItsName() throws IOException {
             f.pom("pom.xml", project("big", "<!--" + "x".repeat(PomGuard.MAX_POM_BYTES) + "-->"));
 
-            assertThat(f.answer().unknowns())
+            assertThat(f.answer().unplaced())
                     .as("refused by size")
-                    .anyMatch(u -> u.what().equals("pom.xml") && u.why().contains("larger"));
+                    .anyMatch(
+                            u ->
+                                    u.failure()
+                                            && u.place().file().equals("pom.xml")
+                                            && u.note().contains("larger"));
         }
 
         @Test
@@ -427,9 +439,9 @@ class RepositoryHostsTest {
             RepositoryHostsAnswer answer = f.answer();
 
             assertThat(hosts(answer)).as("no host from it").containsExactly();
-            assertThat(answer.unknowns())
+            assertThat(answer.unplaced())
                     .as("an answer, not a crash")
-                    .anyMatch(u -> u.why().startsWith("refused"));
+                    .anyMatch(u -> u.failure() && u.note().startsWith("refused"));
         }
 
         @Test
@@ -453,12 +465,13 @@ class RepositoryHostsTest {
             assertThat(hosts(answer))
                     .as("nothing read from outside")
                     .doesNotContain("outside.example.org");
-            assertThat(answer.unknowns())
+            assertThat(answer.unplaced())
                     .as("the coordinates are refused before they form a path")
                     .anyMatch(
                             u ->
-                                    u.what().equals("g:../../outside/x:1")
-                                            && u.why().contains("cannot be looked up"));
+                                    u.failure()
+                                            && u.note().startsWith("g:../../outside/x:1: ")
+                                            && u.note().contains("cannot be looked up"));
         }
 
         @Test
@@ -512,11 +525,12 @@ class RepositoryHostsTest {
 
             RepositoryHostsAnswer answer = f.answer();
 
-            assertThat(answer.unknowns())
+            assertThat(answer.unplaced())
                     .as("named, asked for by the child")
                     .anyMatch(
                             u ->
-                                    u.what().equals("org.example:gone:1")
+                                    u.failure()
+                                            && u.note().startsWith("org.example:gone:1: ")
                                             && u.place().file().equals("pom.xml")
                                             && u.place().line() > 0);
             assertThat(hosts(answer))

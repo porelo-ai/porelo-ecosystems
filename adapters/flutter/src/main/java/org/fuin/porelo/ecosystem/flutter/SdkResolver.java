@@ -4,7 +4,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.Resolution;
+import org.fuin.porelo.ecosystem.api.Tool;
 import org.fuin.porelo.ecosystem.shared.Answers;
+import org.fuin.porelo.ecosystem.shared.Lookup;
 import org.fuin.porelo.ecosystem.shared.ToolArchives;
 import org.fuin.porelo.ecosystem.shared.ToolLines;
 import org.fuin.porelo.ecosystem.shared.ToolSource;
@@ -22,7 +25,13 @@ final class SdkResolver {
         this.downloads = new SdkDownloads(fetch);
     }
 
-    List<Finding> resolve(List<Finding> findings) {
+    /** Answers what replaces {@code findings} and {@code tools}. */
+    Resolution resolve(List<Finding> findings, List<Tool> tools) {
+        Lookup lookup = new Lookup(tools);
+        return lookup.answer(resolve(findings, lookup));
+    }
+
+    private List<Finding> resolve(List<Finding> findings, Lookup lookup) {
         Optional<Finding> flutter = find(findings, SdkNeeds.FLUTTER);
         Optional<Finding> dart = find(findings, SdkNeeds.DART);
         Optional<Finding> asked = flutter.or(() -> dart);
@@ -31,9 +40,11 @@ final class SdkResolver {
         }
         try {
             return flutter.isPresent()
-                    ? withFlutter(findings, flutter.get(), dart)
-                    : withDart(findings, asked.get());
+                    ? withFlutter(findings, flutter.get(), dart, lookup)
+                    : withDart(findings, asked.get(), lookup);
         } catch (ToolUnavailable e) {
+            String why = Answers.missed(words(flutter, dart), e);
+            lookup.settled(tool -> true, "", why, List.of());
             return replaced(
                     findings,
                     asked.get(),
@@ -42,9 +53,10 @@ final class SdkResolver {
     }
 
     private List<Finding> withFlutter(
-            List<Finding> findings, Finding flutter, Optional<Finding> dart) {
+            List<Finding> findings, Finding flutter, Optional<Finding> dart, Lookup lookup) {
         SdkRange dartRange = dart.map(SdkResolver::range).orElse(SdkRange.ANY);
-        ToolArchives sdk = downloads.flutter(range(flutter), dartRange);
+        SdkDownloads.WithDart found = downloads.flutter(range(flutter), dartRange);
+        ToolArchives sdk = found.archives();
         String what = "Flutter " + sdk.version();
         List<Finding> all = chosen(findings, flutter, sdk, what);
         unpackedBy(sdk, flutter, what).ifPresent(all::add);
@@ -57,16 +69,20 @@ final class SdkResolver {
                         "run.3-flutter-folder",
                         FlutterFolder.LINE,
                         "the Flutter tool writes into its own folder"));
+        List<Finding> added = all.subList(findings.size(), all.size());
+        lookup.found("flutter", sdk, added);
+        lookup.found(Lookup.is("dart"), sdk, found.dart(), added);
         return all;
     }
 
-    private List<Finding> withDart(List<Finding> findings, Finding dart) {
+    private List<Finding> withDart(List<Finding> findings, Finding dart, Lookup lookup) {
         ToolArchives sdk = downloads.dart(range(dart));
         String what = "Dart " + sdk.version();
         List<Finding> all = chosen(findings, dart, sdk, what);
         unpackedBy(sdk, dart, what).ifPresent(all::add);
         String line = ToolLines.install("dart", sdk, DART_PROGRAMS);
         all.add(Answers.line(dart, "run.2-dart", line, sdk.said(what)));
+        lookup.found("dart", sdk, all.subList(findings.size(), all.size()));
         return all;
     }
 

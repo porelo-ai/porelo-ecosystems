@@ -115,7 +115,7 @@ public final class RepositoryHosts {
         }
         unplaced.addAll(options.notes());
         if (options.settings() != null && !Files.isRegularFile(settingsFile)) {
-            unknowns.add(
+            failed(
                     new UnknownValue(
                             options.settings(),
                             "these settings are named for the build and are not there, and Maven"
@@ -124,7 +124,7 @@ public final class RepositoryHosts {
         }
         if (options.globalSettings() != null
                 && (globalFile == null || !Files.isRegularFile(globalFile))) {
-            unknowns.add(
+            failed(
                     new UnknownValue(
                             options.globalSettings(),
                             "these global settings are named for the build and are not there, and"
@@ -134,7 +134,7 @@ public final class RepositoryHosts {
         settings.proxies().forEach(collector::answerProxy);
         if (WrapperProperties.unreadable(checkout)) {
             unplaced.add(
-                    new Unplaced(
+                    Unplaced.failure(
                             "this file is too large or cannot be read, so the Maven the wrapper"
                                     + " fetches and the host it fetches it from are not in this"
                                     + " answer"
@@ -143,7 +143,7 @@ public final class RepositoryHosts {
         }
         if (Files.exists(checkout.resolve(EXTENSIONS))) {
             unplaced.add(
-                    new Unplaced(
+                    Unplaced.remark(
                             "this file loads Maven extensions, which can change the model; they are"
                                     + " not loaded, so what they change is not in this answer"
                                     + OwnFile.HOST_OR_TOOL,
@@ -151,12 +151,15 @@ public final class RepositoryHosts {
         }
         settings.unread()
                 .forEach(
-                        unreadValue ->
-                                unknowns.add(
-                                        new UnknownValue(
-                                                unreadValue.what(),
-                                                unreadValue.why(),
-                                                unreadValue.place())));
+                        value -> {
+                            UnknownValue one =
+                                    new UnknownValue(value.what(), value.why(), value.place());
+                            if (value.stops()) {
+                                failed(one);
+                            } else {
+                                unknowns.add(one);
+                            }
+                        });
         Set<String> decided = new HashSet<>();
         loader.decidedProfiles().forEach(profile -> decided.add(profile.getId()));
         settings.unknowns().stream()
@@ -208,7 +211,7 @@ public final class RepositoryHosts {
     }
 
     private void nameExtension(Extension extension) {
-        unplaced.add(new Unplaced(EXTENSION_LOADED, places.of(extension.getLocation(""))));
+        unplaced.add(Unplaced.remark(EXTENSION_LOADED, places.of(extension.getLocation(""))));
     }
 
     private void answerPlugin(Plugin plugin, @Nullable PluginManagement managed) {
@@ -224,7 +227,7 @@ public final class RepositoryHosts {
         if (extensions != null && !extensions.equals("false")) {
             InputLocation at = stated.getLocation("extensions");
             unplaced.add(
-                    new Unplaced(
+                    Unplaced.remark(
                             EXTENSION_LOADED, places.of(at != null ? at : stated.getLocation(""))));
         }
     }
@@ -288,7 +291,16 @@ public final class RepositoryHosts {
         if (firstUnread == null) {
             firstUnread = what;
         }
-        unknowns.add(what);
+        failed(what);
+    }
+
+    // What names the file it stands in needs no second name for it.
+    private void failed(UnknownValue what) {
+        String note =
+                what.what().equals(what.place().file())
+                        ? what.why()
+                        : what.what() + ": " + what.why();
+        unplaced.add(Unplaced.failure(note, what.place()));
     }
 
     private void parentUnread(UnknownValue parent) {
@@ -308,7 +320,7 @@ public final class RepositoryHosts {
         }
         for (ModelProblem problem : failure.getProblems()) {
             if (problem.getSeverity() != ModelProblem.Severity.WARNING) {
-                unknowns.add(
+                failed(
                         new UnknownValue(
                                 places.of(pom, 0).file(),
                                 "Maven's model builder refuses this pom: "
@@ -321,7 +333,7 @@ public final class RepositoryHosts {
     }
 
     private void takeRefusals() {
-        unknowns.addAll(loader.takeRefusals());
+        loader.takeRefusals().forEach(this::failed);
     }
 
     private void answerModel(ModelBuildingResult result, Path pom) {

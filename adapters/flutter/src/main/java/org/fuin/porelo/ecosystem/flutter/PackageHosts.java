@@ -105,7 +105,8 @@ final class PackageHosts {
     private void lock(Packages.Member member) {
         Path file = member.directory().resolve(LOCK);
         if (BoundedFile.unreadable(file, BoundedFile.LOCK)) {
-            unplaced.add(new Unplaced("not read: too large or not readable", places.of(file, 1)));
+            unplaced.add(
+                    Unplaced.failure("not read: too large or not readable", places.of(file, 1)));
         }
         Optional<String> text = BoundedFile.text(file, BoundedFile.LOCK);
         if (text.isEmpty()) {
@@ -122,7 +123,7 @@ final class PackageHosts {
                                 }
                             });
         } catch (IOException e) {
-            unplaced.add(new Unplaced("not read: " + e.getMessage(), places.of(file, 1)));
+            unplaced.add(Unplaced.failure("not read: " + e.getMessage(), places.of(file, 1)));
         }
     }
 
@@ -179,7 +180,7 @@ final class PackageHosts {
         Optional<SdkRange> range = range(one.source());
         if (range.isEmpty()) {
             unplaced.add(
-                    new Unplaced(
+                    Unplaced.remark(
                             "the version asked of the package "
                                     + name
                                     + " cannot be read, so whether it brings a sqlite3 that"
@@ -261,7 +262,8 @@ final class PackageHosts {
     /** Whether the host has a name the answer can hold. */
     private boolean add(String host, Place at, String note) {
         if (!NAME.matcher(host).matches()) {
-            unplaced.add(new Unplaced("a host with no full name cannot be opened: " + note, at));
+            unplaced.add(
+                    Unplaced.failure("a host with no full name cannot be opened: " + note, at));
             return false;
         }
         String key = "host." + host;
@@ -280,7 +282,7 @@ final class PackageHosts {
                 Answers.rule(
                         key, host, stored, "pub's token for this host; its value is not shown"));
         unplaced.add(
-                new Unplaced(
+                Unplaced.failure(
                         host
                                 + " needs a token, which a task cannot give yet: pub takes the"
                                 + " host's address from here, so its packages cannot be fetched"
@@ -290,6 +292,6 @@ final class PackageHosts {
 
     private void notUnderstood(String dependency, Place at) {
         unplaced.add(
-                new Unplaced("the address of the package " + dependency + " names no host", at));
+                Unplaced.remark("the address of the package " + dependency + " names no host", at));
     }
 }

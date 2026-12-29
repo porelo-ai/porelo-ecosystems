@@ -58,9 +58,9 @@ class WhatIsUnknownNamesItsPlaceTest extends UnusualCheckoutCase {
     void aMissingModuleNamesItsLine() throws IOException {
         f.pom("pom.xml", project("child", "  <modules><module>gone</module></modules>\n"));
 
-        assertThat(f.answer().unknowns())
+        assertThat(f.answer().unplaced())
                 .as("the module's own line")
-                .anyMatch(u -> u.what().equals("module gone") && u.place().line() > 0);
+                .anyMatch(u -> u.note().startsWith("module gone: ") && u.place().line() > 0);
     }
 
     @Test
@@ -69,7 +69,7 @@ class WhatIsUnknownNamesItsPlaceTest extends UnusualCheckoutCase {
 
         RepositoryHostsAnswer answer = f.answer();
 
-        assertThat(answer.unknowns()).as("it is named").isNotEmpty();
+        assertThat(answer.unplaced()).as("it is named").isNotEmpty();
         assertThat(answer.toString())
                 .as("in the file's own terms")
                 .doesNotContain(f.checkout.toString());

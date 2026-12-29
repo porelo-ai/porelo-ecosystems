@@ -75,7 +75,8 @@ class NpmEcosystemTest {
                                 },
                                 LimitFactors.DEFAULT))
                 .withLimits(slow)
-                .resolve(NOWHERE, NOWHERE, List.of(Fixture.finding(NodeNeed.KEY, "24")));
+                .resolve(NOWHERE, NOWHERE, List.of(Fixture.finding(NodeNeed.KEY, "24")), List.of())
+                .findings();
 
         assertThat(handed)
                 .containsExactly(Map.of("HTTPS_PROXY", "http://proxy.example.org:3128"), slow);

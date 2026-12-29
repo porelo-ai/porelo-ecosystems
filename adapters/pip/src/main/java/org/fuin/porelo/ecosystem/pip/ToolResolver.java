@@ -3,7 +3,10 @@ package org.fuin.porelo.ecosystem.pip;
 import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.Resolution;
+import org.fuin.porelo.ecosystem.api.Tool;
 import org.fuin.porelo.ecosystem.shared.Answers;
+import org.fuin.porelo.ecosystem.shared.Lookup;
 import org.fuin.porelo.ecosystem.shared.ToolArchives;
 import org.fuin.porelo.ecosystem.shared.ToolLines;
 import org.fuin.porelo.ecosystem.shared.ToolUnavailable;
@@ -19,38 +22,61 @@ final class ToolResolver {
         this.uvs = new UvDownloads(fetch);
     }
 
-    /** Answers what replaces {@code findings}. */
-    List<Finding> resolve(List<Finding> findings) {
+    /** Answers what replaces {@code findings} and {@code tools}. */
+    Resolution resolve(List<Finding> findings, List<Tool> tools) {
+        Lookup lookup = new Lookup(tools);
         List<Finding> all = new ArrayList<>();
         for (Finding finding : findings) {
             switch (finding.key()) {
-                case PythonNeed.VERSION -> all.addAll(python(finding));
-                case ProjectTools.UV -> all.addAll(uv(finding));
+                case PythonNeed.VERSION -> all.addAll(python(finding, tools, lookup));
+                case ProjectTools.UV -> all.addAll(uv(finding, lookup));
                 default -> all.add(finding);
             }
         }
-        return List.copyOf(all);
+        return lookup.answer(all);
     }
 
-    private List<Finding> python(Finding asked) {
+    private List<Finding> python(Finding asked, List<Tool> tools, Lookup lookup) {
         try {
             ToolArchives python = pythons.python(VersionRange.of(asked.value()));
-            return installed(
-                    asked, "Python", python, "run.1-python", ToolLines.install("python", python));
+            List<Finding> lines =
+                    installed(
+                            asked,
+                            "Python",
+                            python,
+                            "run.1-python",
+                            ToolLines.install("python", python));
+            lookup.found(PythonNeed.TOOL, python, lines);
+            lookup.also(PythonNeed.TOOL, otherwise(tools, python.version()));
+            return lines;
         } catch (ToolUnavailable e) {
+            lookup.failed(PythonNeed.TOOL, Answers.missed("Python " + asked.value(), e));
             return List.of(Answers.notFound(asked, "Python " + asked.value(), e, true));
         }
     }
 
-    private List<Finding> uv(Finding asked) {
+    private List<Finding> uv(Finding asked, Lookup lookup) {
         try {
             ToolArchives uv = uvs.uv(asked.value());
             // Its archive holds no bin folder.
             String line = ToolLines.install("uv", uv, List.of("uv", "uvx"));
-            return installed(asked, "uv", uv, "run.2-uv", line);
+            List<Finding> lines = installed(asked, "uv", uv, "run.2-uv", line);
+            lookup.found("uv", uv, lines);
+            return lines;
         } catch (ToolUnavailable e) {
+            lookup.failed("uv", Answers.missed(("uv " + asked.value()).strip(), e));
             return List.of(Answers.notFound(asked, ("uv " + asked.value()).strip(), e, true));
         }
+    }
+
+    // Asked for one patch, the project gets a newer one where the vendor keeps no older.
+    private static String otherwise(List<Tool> tools, String version) {
+        return PythonNeed.otherwise(
+                tools.stream()
+                        .filter(tool -> tool.key().equals(PythonNeed.TOOL))
+                        .flatMap(tool -> tool.asks().stream())
+                        .toList(),
+                VersionRange.numbers(version));
     }
 
     private static List<Finding> installed(

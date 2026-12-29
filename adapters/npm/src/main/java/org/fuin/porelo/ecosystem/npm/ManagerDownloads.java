@@ -35,6 +35,14 @@ final class ManagerDownloads {
     }
 
     /**
+     * A package manager found.
+     *
+     * @param download its archive
+     * @param failure why it may not run on the Node there, or nothing
+     */
+    record Found(ToolDownload download, String failure) {}
+
+    /**
      * A package manager's archive.
      *
      * @param name its name, one of {@link ManagerNeed#PACKAGES}
@@ -42,10 +50,15 @@ final class ManagerDownloads {
      * @param node the Node that is to run it
      * @throws ToolUnavailable when there is none, or the registry gives no usable answer
      */
-    ToolDownload manager(String name, String asked, String node) {
+    Found manager(String name, String asked, String node) {
         String path = path(name, asked);
         if (VersionRange.isExact(asked)) {
-            return download(asked, row(path, asked));
+            JsonNode row = row(path, asked);
+            return new Found(
+                    download(asked, row),
+                    runsOn(row, node)
+                            ? ""
+                            : "it needs Node " + nodes(row) + ", and " + node + " is there");
         }
         Releases releases = new Releases(path, VersionRange.of(asked));
         int tried = 0;
@@ -56,7 +69,7 @@ final class ManagerDownloads {
                 tried++;
                 JsonNode row = row(path, version.get());
                 if (runsOn(row, node)) {
-                    return download(version.get(), row);
+                    return new Found(download(version.get(), row), "");
                 }
             }
         }
@@ -135,13 +148,11 @@ final class ManagerDownloads {
     }
 
     private static boolean runsOn(JsonNode row, String node) {
-        try {
-            return VersionRange.of(row.at("engines", "node").flatMap(JsonNode::text).orElse(""))
-                    .takes(node);
-        } catch (IllegalArgumentException e) {
-            // A range nobody can read excludes nothing.
-            return true;
-        }
+        return VersionRange.meets(nodes(row), node);
+    }
+
+    private static String nodes(JsonNode row) {
+        return row.at("engines", "node").flatMap(JsonNode::text).orElse("");
     }
 
     private JsonNode row(String path, String version) {

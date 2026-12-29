@@ -18,6 +18,8 @@ import org.fuin.porelo.ecosystem.api.EcosystemRefused;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.api.Repository;
+import org.fuin.porelo.ecosystem.api.Resolution;
+import org.fuin.porelo.ecosystem.api.Tool;
 import org.fuin.porelo.ecosystem.shared.BoundedFile;
 import org.fuin.porelo.ecosystem.shared.FilePlaces;
 import org.fuin.porelo.ecosystem.shared.Vendors;
@@ -167,8 +169,8 @@ public final class PipEcosystem implements Ecosystem {
     }
 
     @Override
-    public List<Finding> resolve(Path directory, Path home, List<Finding> findings) {
-        return vendors.ask(fetch -> new ToolResolver(fetch).resolve(findings));
+    public Resolution resolve(Path directory, Path home, List<Finding> findings, List<Tool> tools) {
+        return vendors.ask(fetch -> new ToolResolver(fetch).resolve(findings, tools));
     }
 
     @Override

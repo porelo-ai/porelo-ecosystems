@@ -74,7 +74,7 @@ runs:
                   local said expected offers=""
                   [ "$tool" != maven ] || offers=',"offered-credentials","offered-secret"'
                   said="$(env -i "$1/usr/libexec/porelo/adapters/$tool/adapter" describe)"
-                  expected="{\"adapter\":\"$tool\",\"services\":[{\"name\":\"build-tool\",\"contract\":\"Ecosystem\",\"version\":\"5.0\",\"functions\":[\"detect\",\"configure\",\"resolve\"$offers],\"credentialKinds\":[\"basic\",\"header\"]}]}"
+                  expected="{\"adapter\":\"$tool\",\"services\":[{\"name\":\"build-tool\",\"contract\":\"Ecosystem\",\"version\":\"6.0\",\"functions\":[\"detect\",\"configure\",\"resolve\"$offers],\"credentialKinds\":[\"basic\",\"header\"]}]}"
                   echo "  $2 answers $said"
                   [ "$said" = "$expected" ] \
                       || { echo "::error::$2 answered '$said', not '$expected'"; exit 1; }

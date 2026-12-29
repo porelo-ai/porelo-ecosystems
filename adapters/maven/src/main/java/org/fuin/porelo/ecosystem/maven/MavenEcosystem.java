@@ -21,7 +21,10 @@ import org.fuin.porelo.ecosystem.api.NotOffered;
 import org.fuin.porelo.ecosystem.api.Offer;
 import org.fuin.porelo.ecosystem.api.OfferGone;
 import org.fuin.porelo.ecosystem.api.Offers;
+import org.fuin.porelo.ecosystem.api.ProjectKind;
 import org.fuin.porelo.ecosystem.api.Repository;
+import org.fuin.porelo.ecosystem.api.Resolution;
+import org.fuin.porelo.ecosystem.api.Tool;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.Origin;
 import org.fuin.porelo.ecosystem.shared.Place;
@@ -155,6 +158,7 @@ public final class MavenEcosystem implements Ecosystem {
         }
         containers.readBroughtIn();
         List<Finding> findings = new ArrayList<>(needs.findings(answer.firstUnread()));
+        List<Tool> tools = needs.tools(findings);
         answer.hosts().forEach(host -> findings.addAll(ofHost(host)));
         findings.addAll(ToolRepository.of(answer.hosts()));
         findings.addAll(containers.findings());
@@ -163,7 +167,9 @@ public final class MavenEcosystem implements Ecosystem {
         OwnSettings.Answer own = OwnSettings.of(checkout, MavenOptions.read(checkout));
         own.finding().ifPresent(findings::add);
         return new Detection(
+                new ProjectKind("java", "Java"),
                 findings.stream().distinct().toList(),
+                tools,
                 Stream.of(
                                 answer.unplaced(),
                                 needs.unplaced(),
@@ -177,8 +183,8 @@ public final class MavenEcosystem implements Ecosystem {
     }
 
     @Override
-    public List<Finding> resolve(Path directory, Path home, List<Finding> findings) {
-        return vendors.ask(fetch -> new ToolResolver(fetch).resolve(findings));
+    public Resolution resolve(Path directory, Path home, List<Finding> findings, List<Tool> tools) {
+        return vendors.ask(fetch -> new ToolResolver(fetch).resolve(findings, tools));
     }
 
     @Override
@@ -324,6 +330,9 @@ public final class MavenEcosystem implements Ecosystem {
     private static org.fuin.porelo.ecosystem.api.Unplaced ofUnplaced(Unplaced unplaced) {
         Place place = unplaced.place();
         return new org.fuin.porelo.ecosystem.api.Unplaced(
-                place.file().isEmpty() ? "pom.xml" : place.file(), place.line(), unplaced.note());
+                place.file().isEmpty() ? "pom.xml" : place.file(),
+                place.line(),
+                unplaced.note(),
+                unplaced.failure());
     }
 }

@@ -69,7 +69,7 @@ final class RequirementsFiles {
         try (DirectoryStream<Path> found = Files.newDirectoryStream(folder, glob)) {
             found.forEach(files::add);
         } catch (IOException | DirectoryIteratorException e) {
-            reading.hidden(folder, 0, "could not be listed, so its requirements are not known");
+            reading.failed(folder, 0, "could not be listed, so its requirements are not known");
         }
         files.sort(Comparator.naturalOrder());
         files.forEach(this::follow);
@@ -129,7 +129,7 @@ final class RequirementsFiles {
             String value = option.group(3).replaceAll("^[\"']|[\"']$", "");
             if (FILE.contains(name) && !value.contains("://")) {
                 if (!follows(file, value)) {
-                    reading.hidden(
+                    reading.failed(
                             file,
                             line,
                             "names a requirements file that is not in the checkout, so what it asks"

@@ -139,7 +139,8 @@ final class SettingsReader {
                                         + ", column "
                                         + column
                                         + ", and Maven stops on it too; nothing in it is read",
-                                place)),
+                                place,
+                                true)),
                 List.of(),
                 List.of(),
                 List.of());
@@ -297,7 +298,8 @@ final class SettingsReader {
                     new UserSettings.Unread(
                             written,
                             what + " is written with this, which depends on where the build runs",
-                            places.of(file, line)));
+                            places.of(file, line),
+                            false));
         }
     }
 
@@ -402,7 +404,8 @@ final class SettingsReader {
                     new UserSettings.Unread(
                             "mirror " + id,
                             "it lacks a URL or what it mirrors, and Maven refuses such settings",
-                            places.of(file, draft.line)));
+                            places.of(file, draft.line),
+                            true));
             return;
         }
         nameWhatMavenFillsIn(draft.mirrorOf, draft.mirrorOf, "what a mirror covers", draft.line);
@@ -426,7 +429,8 @@ final class SettingsReader {
                     new UserSettings.Unread(
                             "proxy " + id,
                             "it names no host, and Maven refuses such settings",
-                            places.of(file, draft.line)));
+                            places.of(file, draft.line),
+                            true));
             return;
         }
         proxies.add(

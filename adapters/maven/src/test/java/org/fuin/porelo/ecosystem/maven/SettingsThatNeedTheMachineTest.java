@@ -37,9 +37,9 @@ class SettingsThatNeedTheMachineTest extends UnusualCheckoutCase {
                                 + "</mirrors></settings>")
                 .pom("pom.xml", project("child", ""));
 
-        assertThat(f.answer().unknowns())
+        assertThat(f.answer().unplaced())
                 .as("a mirror of everything is not dropped silently")
-                .anyMatch(u -> u.what().equals("mirror m"));
+                .anyMatch(u -> u.failure() && u.note().startsWith("mirror m: "));
     }
 
     @Test
@@ -49,8 +49,8 @@ class SettingsThatNeedTheMachineTest extends UnusualCheckoutCase {
                                 + "<url>https://m.example.org/</url></mirror></mirrors></settings>")
                 .pom("pom.xml", project("child", ""));
 
-        assertThat(f.answer().unknowns())
+        assertThat(f.answer().unplaced())
                 .as("Maven refuses such settings")
-                .anyMatch(u -> u.what().equals("mirror m"));
+                .anyMatch(u -> u.failure() && u.note().startsWith("mirror m: "));
     }
 }

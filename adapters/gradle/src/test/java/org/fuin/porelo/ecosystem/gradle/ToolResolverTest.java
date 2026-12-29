@@ -169,7 +169,8 @@ class ToolResolverTest extends DetectionCase {
 
     private List<Finding> resolve(VendorFetch fetch, boolean besideMaven) {
         return new ToolResolver(fetch, Wrapper.of(f.checkout), besideMaven)
-                .resolve(f.detect().findings());
+                .resolve(f.detect().findings(), List.of())
+                .findings();
     }
 
     // As each vendor answers, cut to what is read of it.

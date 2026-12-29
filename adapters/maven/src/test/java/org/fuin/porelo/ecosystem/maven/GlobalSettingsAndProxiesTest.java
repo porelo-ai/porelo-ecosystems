@@ -76,9 +76,13 @@ class GlobalSettingsAndProxiesTest extends DetectionCase {
     void globalSettingsThatAreMissingAreNamed() throws IOException {
         f.pom("pom.xml", project("child", "")).pom(".mvn/maven.config", "-gs\nmissing.xml\n");
 
-        assertThat(only("unknown.missing.xml").note())
+        assertThat(detect().unplaced())
                 .as("Maven stops on them")
-                .contains("not there");
+                .anyMatch(
+                        u ->
+                                u.failure()
+                                        && u.note().startsWith("missing.xml: ")
+                                        && u.note().contains("not there"));
     }
 
     @Test

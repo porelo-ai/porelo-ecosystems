@@ -6,12 +6,16 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.Resolution;
+import org.fuin.porelo.ecosystem.api.Tool;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.HostUrl;
 import org.fuin.porelo.ecosystem.shared.JdkDownloads;
 import org.fuin.porelo.ecosystem.shared.JdkLines;
 import org.fuin.porelo.ecosystem.shared.JsonNode;
+import org.fuin.porelo.ecosystem.shared.Lookup;
 import org.fuin.porelo.ecosystem.shared.ToolArchives;
 import org.fuin.porelo.ecosystem.shared.ToolDownload;
 import org.fuin.porelo.ecosystem.shared.ToolLines;
@@ -27,6 +31,9 @@ import org.fuin.porelo.forge.http.Route;
 final class ToolResolver {
     /** The version of Gradle, which the wrapper names or the vendor. */
     static final String GRADLE = "gradle.version";
+
+    /** The key of Gradle among the tools. */
+    static final String TOOL = "gradle";
 
     private static final String SERVICES = "services.gradle.org";
     private static final Route CURRENT = new Route("gradle", "GET", "/versions/current");
@@ -52,20 +59,21 @@ final class ToolResolver {
         this.besideMaven = besideMaven;
     }
 
-    /** Answers what replaces {@code findings}. */
-    List<Finding> resolve(List<Finding> findings) {
+    /** Answers what replaces {@code findings} and {@code tools}. */
+    Resolution resolve(List<Finding> findings, List<Tool> tools) {
+        Lookup lookup = new Lookup(tools);
         List<Finding> all = new ArrayList<>(findings);
         for (Finding each : findings) {
             if (each.key().equals(JavaNeeds.MAIN) || each.key().startsWith(JavaNeeds.TOOLCHAIN)) {
-                resolveJdk(all, each);
+                resolveJdk(all, each, lookup);
             } else if (each.key().equals(GRADLE)) {
-                resolveGradle(all, each);
+                resolveGradle(all, each, lookup);
             }
         }
-        return List.copyOf(all);
+        return lookup.answer(all);
     }
 
-    private void resolveJdk(List<Finding> all, Finding asked) {
+    private void resolveJdk(List<Finding> all, Finding asked, Lookup lookup) {
         String major = asked.value();
         String packageKey = "package." + JavaNeeds.packageOf(Integer.parseInt(major));
         try {
@@ -73,6 +81,7 @@ final class ToolResolver {
             String folder = JdkLines.newest("Temurin", Integer.parseInt(major));
             String note = jdk.said("Temurin %s, " + asked.note());
             all.removeIf(f -> f.key().equals(packageKey));
+            int before = all.size();
             all.add(JdkLines.unpacked(asked, folder, jdk, note));
             // Gradle looks for installed JDKs there.
             all.add(
@@ -85,12 +94,18 @@ final class ToolResolver {
             if (asked.key().equals(JavaNeeds.MAIN)) {
                 all.addAll(main(asked, folder, note));
             }
+            lookup.found(isJdk(major), jdk, major, all.subList(before, all.size()));
             if (jdk.uneven()) {
                 // The prompt shows a tool's note but no image line's.
                 all.replaceAll(
                         f -> f.equals(asked) ? Answers.line(f, f.key(), f.value(), note) : f);
             }
         } catch (ToolUnavailable e) {
+            boolean stoodIn =
+                    !e.openJdk() && all.stream().anyMatch(f -> f.key().equals(packageKey));
+            if (!stoodIn) {
+                lookup.settled(isJdk(major), "", Answers.missed("Java " + major, e), List.of());
+            }
             // A distribution's package of a JDK open to Java4Shell is no less open.
             all.replaceAll(
                     f ->
@@ -102,6 +117,14 @@ final class ToolResolver {
                                             e.openJdk() && f.key().equals(packageKey))
                                     : f);
         }
+    }
+
+    // One asked for by a release nothing packages has no version before it is looked up.
+    private static Predicate<Tool> isJdk(String major) {
+        return tool ->
+                tool.key().equals(JavaNeeds.JAVA)
+                        && (tool.version().equals(major)
+                                || tool.asks().stream().anyMatch(a -> a.value().equals(major)));
     }
 
     private List<Finding> main(Finding asked, String folder, String note) {
@@ -117,20 +140,24 @@ final class ToolResolver {
                         note + "; JAVA_HOME is the Maven build's"));
     }
 
-    private void resolveGradle(List<Finding> all, Finding asked) {
+    private void resolveGradle(List<Finding> all, Finding asked, Lookup lookup) {
         try {
             if (wrapper.isEmpty()) {
-                addCurrent(all, asked);
+                addCurrent(all, asked, lookup);
             } else if (wrapper.get().standardFolder() && wrapper.get().folder().isPresent()) {
-                addDistribution(all, asked, wrapper.get());
+                addDistribution(all, asked, wrapper.get(), lookup);
             }
         } catch (ToolUnavailable e) {
             all.replaceAll(f -> f.equals(asked) ? Answers.notFound(f, "Gradle", e, false) : f);
+            if (wrapper.isEmpty()) {
+                // With one, the wrapper fetches Gradle in the task.
+                lookup.failed(TOOL, Answers.missed("Gradle", e));
+            }
         }
     }
 
     // Where the wrapper itself looks, marked as it marks what it unpacked, so it fetches nothing.
-    private void addDistribution(List<Finding> all, Finding asked, Wrapper from) {
+    private void addDistribution(List<Finding> all, Finding asked, Wrapper from, Lookup lookup) {
         String version = from.version().orElseThrow();
         ToolDownload gradle =
                 new ToolDownload(
@@ -150,8 +177,7 @@ final class ToolResolver {
         String note = "Gradle " + version + ", laid where the checkout's wrapper looks for it";
         // The wrapper's hosts stand at its own file, and nothing else's do.
         all.removeIf(f -> f.key().startsWith("host.") && f.file().equals(Wrapper.FILE));
-        addUnzip(all, asked);
-        all.add(Answers.line(asked, GRADLE_LINE, line, note));
+        lookup.found(TOOL, version, added(all, asked, line, note));
     }
 
     private String digest(Wrapper from) {
@@ -180,7 +206,7 @@ final class ToolResolver {
         return Set.of(host(from));
     }
 
-    private void addCurrent(List<Finding> all, Finding asked) {
+    private void addCurrent(List<Finding> all, Finding asked, Lookup lookup) {
         JsonNode current =
                 VendorJson.parse(
                         fetch, CURRENT, URI.create("https://" + SERVICES + "/versions/current"));
@@ -192,11 +218,18 @@ final class ToolResolver {
                         Set.of(SERVICES));
         String note = "Gradle " + gradle.version() + ", the newest stable: " + asked.note();
         all.replaceAll(f -> f.equals(asked) ? Answers.line(f, GRADLE, gradle.version(), note) : f);
-        addUnzip(all, asked);
-        all.add(Answers.line(asked, GRADLE_LINE, ToolLines.install("gradle", gradle), note));
+        lookup.found(
+                TOOL,
+                gradle.version(),
+                added(all, asked, ToolLines.install("gradle", gradle), note));
     }
 
-    private static void addUnzip(List<Finding> all, Finding asked) {
-        all.add(Answers.line(asked, "package.unzip", "unzip", "unpacks Gradle"));
+    private static List<Finding> added(List<Finding> all, Finding asked, String line, String note) {
+        List<Finding> two =
+                List.of(
+                        Answers.line(asked, "package.unzip", "unzip", "unpacks Gradle"),
+                        Answers.line(asked, GRADLE_LINE, line, note));
+        all.addAll(two);
+        return two;
     }
 }

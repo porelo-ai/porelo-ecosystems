@@ -208,7 +208,7 @@ final class IndexHosts {
                     .flatMap(source -> source.at("url").stream())
                     .forEach(url -> hosts(url.text().orElse(""), file, url.line(), BY_PROJECT));
         } catch (IOException e) {
-            reading.hidden(file, 0, "is no JSON that can be read, so its sources are not known");
+            reading.failed(file, 0, "is no JSON that can be read, so its sources are not known");
         }
     }
 
@@ -237,7 +237,7 @@ final class IndexHosts {
             // It keeps its files on another host, whoever named it.
             pypi |= one.host().filter(PYPI::equals).isPresent();
             if (one.url().isEmpty()) {
-                reading.hidden(
+                reading.failed(
                         file,
                         line,
                         "names an index Porelo cannot declare, as it takes only an https address"
@@ -314,7 +314,7 @@ final class IndexHosts {
         if (address.web()) {
             reading.hidden(file, line, "names an address whose host is not known from here");
         } else {
-            reading.leftOut(
+            reading.failed(
                     file,
                     line,
                     "names an address by ssh or git://, which cannot be opened by the rules"

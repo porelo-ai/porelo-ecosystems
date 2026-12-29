@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -80,8 +81,8 @@ public final class Workflows {
 
     /**
      * What the steps of every workflow hand to one action under one name, plain or by their job's
-     * matrix. Any other expression is passed by, and so is a workflow that cannot be read: the
-     * checkout's own files still say what they say.
+     * matrix. Any other expression is passed by, and so is a workflow that cannot be read, which
+     * {@link #unread} names.
      *
      * @param checkout the checkout
      * @param action the action without its version, such as {@code actions/setup-node}
@@ -104,6 +105,45 @@ public final class Workflows {
             }
         }
         return found;
+    }
+
+    /**
+     * The workflows {@link #inputs} passes by because they cannot be read.
+     *
+     * @param checkout the checkout
+     * @return each with why
+     */
+    public static List<Unplaced> unread(Path checkout) {
+        List<Path> files;
+        try {
+            files = files(checkout);
+        } catch (IOException e) {
+            return List.of(notRead(FOLDER, "it cannot be listed"));
+        }
+        List<Unplaced> found = new ArrayList<>();
+        for (Path file : files) {
+            if (!inCheckout(checkout, file)) {
+                continue;
+            }
+            String name = checkout.relativize(file).toString();
+            Optional<String> text = BoundedFile.text(file, BoundedFile.BY_HAND);
+            if (text.isEmpty()) {
+                found.add(notRead(name, "it is too large or not readable"));
+                continue;
+            }
+            try {
+                YamlText.parse(text.get());
+            } catch (IOException e) {
+                found.add(notRead(name, String.valueOf(e.getMessage())));
+            }
+        }
+        return found;
+    }
+
+    private static Unplaced notRead(String file, String why) {
+        return Unplaced.failure(
+                "not read, so the versions it sets up are not known: " + why,
+                new Place(file, 0, Origin.CHECKOUT));
     }
 
     private static void read(

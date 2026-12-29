@@ -52,7 +52,7 @@ final class SdkPins {
                     .or(() -> pins.at("flutter"))
                     .ifPresent(pin -> add(pin.text().orElse(""), places.of(read, pin.line()), ask));
         } catch (IOException e) {
-            ask.unreadable(places.of(file, 1), "fvm's file is not read: " + e.getMessage());
+            ask.unreadable(places.of(file, 1), "fvm's file is not read: " + e.getMessage(), "");
         }
     }
 
@@ -70,7 +70,7 @@ final class SdkPins {
 
     private Optional<String> read(Path file, SdkAsk ask) {
         if (BoundedFile.unreadable(file, BoundedFile.BY_HAND)) {
-            ask.unreadable(places.of(file, 1), "the file is too large or cannot be read");
+            ask.unreadable(places.of(file, 1), "the file is too large or cannot be read", "");
         }
         return BoundedFile.text(file, BoundedFile.BY_HAND);
     }
@@ -78,11 +78,11 @@ final class SdkPins {
     private static void add(String version, Place at, SdkAsk ask) {
         Matcher stable = STABLE.matcher(version);
         if (NEWEST.contains(version)) {
-            ask.add(SdkRange.ANY, at);
+            ask.add(SdkRange.ANY, at, version);
         } else if (stable.matches()) {
-            SdkRange.parse(stable.group(1)).ifPresent(exact -> ask.add(exact, at));
+            SdkRange.parse(stable.group(1)).ifPresent(exact -> ask.add(exact, at, version));
         } else {
-            ask.unreadable(at, "the version pinned here is no stable release");
+            ask.unreadable(at, "the version pinned here is no stable release", version);
         }
     }
 }

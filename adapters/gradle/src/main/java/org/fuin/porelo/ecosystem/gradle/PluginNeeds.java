@@ -48,6 +48,7 @@ final class PluginNeeds {
         for (Matcher plugin : settings.find(PLUGIN)) {
             if (SCAN.matcher(id(settings, plugin)).find()) {
                 note(
+                        false,
                         settings,
                         plugin.start(),
                         "may publish a build scan of every build to gradle.com; its host"
@@ -64,6 +65,7 @@ final class PluginNeeds {
                 .forEach(asked::add);
         for (Matcher one : asked) {
             note(
+                    true,
                     script,
                     one.start(),
                     "asks for a JDK with native-image, which is not installed: a task that builds"
@@ -98,6 +100,7 @@ final class PluginNeeds {
                 .ifPresent(
                         plugin ->
                                 note(
+                                        true,
                                         script,
                                         plugin.start(),
                                         "needs the Android SDK, which is not installed: its license"
@@ -111,8 +114,8 @@ final class PluginNeeds {
                 : files.catalog(script).plugin(plugin.group(2)).orElse("");
     }
 
-    private void note(Script script, int offset, String note) {
+    private void note(boolean failure, Script script, int offset, String note) {
         Place at = places.of(script.file(), script.line(offset));
-        all.add(new Unplaced(at.file(), at.line(), note));
+        all.add(new Unplaced(at.file(), at.line(), note, failure));
     }
 }

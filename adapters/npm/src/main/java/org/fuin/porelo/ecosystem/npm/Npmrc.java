@@ -36,7 +36,7 @@ final class Npmrc {
      */
     static Map<String, Setting> read(Checkout checkout, Path file, Reached reached) {
         if (BoundedFile.unreadable(file, BoundedFile.BY_HAND)) {
-            reached.note(checkout.at(file, 0), UNREAD);
+            reached.failure(checkout.at(file, 0), UNREAD);
         }
         Map<String, Setting> settings = new LinkedHashMap<>();
         List<String> lines =
@@ -60,7 +60,7 @@ final class Npmrc {
     /** Reads the {@code .yarnrc} of Yarn 1, which parts a key from its value by a blank. */
     static Map<String, Setting> readYarn(Checkout checkout, Path file, Reached reached) {
         if (BoundedFile.unreadable(file, BoundedFile.BY_HAND)) {
-            reached.note(checkout.at(file, 0), UNREAD);
+            reached.failure(checkout.at(file, 0), UNREAD);
         }
         Map<String, Setting> settings = new LinkedHashMap<>();
         List<String> lines =

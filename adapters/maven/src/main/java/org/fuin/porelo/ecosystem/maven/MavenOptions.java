@@ -147,14 +147,14 @@ final class MavenOptions {
             }
         } catch (IOException e) {
             notes.add(
-                    note(
+                    notRead(
                             "this file cannot be read, and the build stops on it too; nothing in"
                                     + " porelo.yml changes that",
                             name,
                             0));
             return List.of();
         }
-        notes.add(note("this file is too large to be followed" + OwnFile.HOST_OR_TOOL, name, 0));
+        notes.add(notRead("this file is too large to be followed" + OwnFile.HOST_OR_TOOL, name, 0));
         return List.of();
     }
 
@@ -257,6 +257,10 @@ final class MavenOptions {
     }
 
     private static Unplaced note(String note, String file, int line) {
-        return new Unplaced(note, new Place(file, line, Origin.CHECKOUT));
+        return Unplaced.remark(note, new Place(file, line, Origin.CHECKOUT));
+    }
+
+    private static Unplaced notRead(String note, String file, int line) {
+        return Unplaced.failure(note, new Place(file, line, Origin.CHECKOUT));
     }
 }

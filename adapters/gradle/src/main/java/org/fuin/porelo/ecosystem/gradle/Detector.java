@@ -11,6 +11,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.ProjectKind;
+import org.fuin.porelo.ecosystem.api.Tool;
 import org.fuin.porelo.ecosystem.api.Unplaced;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.BoundedFile;
@@ -19,6 +21,7 @@ import org.fuin.porelo.ecosystem.shared.HostUrl;
 import org.fuin.porelo.ecosystem.shared.Origin;
 import org.fuin.porelo.ecosystem.shared.Place;
 import org.fuin.porelo.ecosystem.shared.PropertiesFile;
+import org.fuin.porelo.ecosystem.shared.Tools;
 
 /** Reads one checkout and the person's own Gradle files into one answer. */
 final class Detector {
@@ -80,7 +83,11 @@ final class Detector {
                         .orElse(new Place("", 0, Origin.MACHINE));
         Optional<String> version = wrapper.flatMap(Wrapper::version);
         List<Finding> findings = new ArrayList<>(gradle(wrapper, version, wrapperAt));
-        findings.addAll(java.findings(new GradleJava(version), wrapperAt));
+        List<Finding> jdks = java.findings(new GradleJava(version), wrapperAt);
+        findings.addAll(jdks);
+        List<Tool> tools = new ArrayList<>();
+        tools.add(gradleTool(wrapper, version, wrapperAt));
+        tools.addAll(java.tools(jdks));
         findings.addAll(hosts.findings());
         findings.addAll(repositories.findings());
         memory().ifPresent(findings::add);
@@ -89,12 +96,28 @@ final class Detector {
         unread(files).forEach(unplaced::add);
         for (BuildFiles.LeftOut one : files.leftOut()) {
             unplaced.add(
-                    new Unplaced(places.of(one.file(), one.line()).file(), one.line(), one.why()));
+                    new Unplaced(
+                            places.of(one.file(), one.line()).file(), one.line(), one.why(), true));
         }
         unplaced.addAll(repositories.unplaced());
         unplaced.addAll(others.unplaced());
         unplaced.addAll(PluginNeeds.of(files, root, places));
-        return new Detection(List.copyOf(findings), unplaced.stream().distinct().toList());
+        return new Detection(
+                new ProjectKind("java", "Java"),
+                findings,
+                tools,
+                unplaced.stream().distinct().toList());
+    }
+
+    // A wrapper fetches its Gradle itself, so none has to be looked up for it.
+    private static Tool gradleTool(Optional<Wrapper> wrapper, Optional<String> version, Place at) {
+        return Tools.tool(
+                ToolResolver.TOOL,
+                "Gradle",
+                version.orElse(""),
+                wrapper.isPresent() ? "" : Tools.NOT_LOOKED_UP,
+                version.flatMap(named -> Tools.ask(named, at)).stream().toList(),
+                List.of());
     }
 
     // The wrapper's hosts stand beside the build's own, so they go alone once Gradle is laid in.
@@ -169,7 +192,8 @@ final class Detector {
                                         places.of(file, 0).file(),
                                         0,
                                         "could not be read whole, so what it says is not in this"
-                                                + " answer"));
+                                                + " answer",
+                                        true));
     }
 
     // The scripts Gradle runs before every build of this person's.

@@ -58,7 +58,7 @@ final class PubTokens {
     private static PubTokens notRead(Place at) {
         String note =
                 "pub's token store is not read, so a package host that needs a token is not named";
-        return new PubTokens(Map.of(), List.of(new Unplaced(note, at)));
+        return new PubTokens(Map.of(), List.of(Unplaced.failure(note, at)));
     }
 
     /** Where the token for a host stands. */

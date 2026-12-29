@@ -183,7 +183,7 @@ final class SystemPackages {
         String program = programName(written);
         String name = HOLDS.get(program);
         if (name == null) {
-            leftOut.add(
+            leftOut.failed(
                     place,
                     "exec-maven-plugin runs "
                             + program

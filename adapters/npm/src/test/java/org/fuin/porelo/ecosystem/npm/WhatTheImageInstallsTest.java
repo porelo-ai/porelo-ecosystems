@@ -80,7 +80,7 @@ class WhatTheImageInstallsTest {
     }
 
     private List<Finding> resolve(Finding... findings) {
-        return new ToolResolver(vendor).resolve(List.of(findings));
+        return new ToolResolver(vendor).resolve(List.of(findings), List.of()).findings();
     }
 
     private static Finding found(List<Finding> all, String key) {
@@ -249,7 +249,9 @@ class WhatTheImageInstallsTest {
                         .resolve(
                                 List.of(
                                         finding(NodeNeed.KEY, "24"),
-                                        finding(ManagerNeed.KEY, "pnpm 11.3.0")));
+                                        finding(ManagerNeed.KEY, "pnpm 11.3.0")),
+                                List.of())
+                        .findings();
         List<Finding> noManager =
                 resolve(finding(NodeNeed.KEY, "24"), finding(ManagerNeed.KEY, "pnpm 11.3.0"));
 
@@ -296,7 +298,8 @@ class WhatTheImageInstallsTest {
                                 ".github/workflows/ci.yml",
                                 Fixture.WORKFLOW.replace("16, 22.x, 20", "24, 26, 28"));
 
-        List<Finding> all = new ToolResolver(vendor).resolve(f.detect().findings());
+        List<Finding> all =
+                new ToolResolver(vendor).resolve(f.detect().findings(), List.of()).findings();
 
         assertThat(found(all, "run.1-node").value()).as("Node").contains("node-v26.15.1-linux-x64");
         assertThat(found(all, "run.2-pnpm").note()).as("its manager").contains("pnpm 10.3.0");

@@ -55,6 +55,15 @@ final class VersionRange {
                                         < all.stream().mapToLong(Span::to).reduce(to, Math::min));
     }
 
+    /** Whether a version is in a range as written; one nobody can read excludes nothing. */
+    static boolean meets(String range, String version) {
+        try {
+            return of(range).takes(version);
+        } catch (IllegalArgumentException e) {
+            return true;
+        }
+    }
+
     /** The major of a stable version. */
     static long major(String version) {
         return number(version) / STEP / STEP;

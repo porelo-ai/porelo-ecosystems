@@ -67,7 +67,7 @@ final class OwnSettings {
             return new Answer(
                     Optional.empty(),
                     List.of(
-                            note(
+                            notRead(
                                     "this directory cannot be read" + NOT_FOLLOWED,
                                     Workflows.FOLDER)));
         }
@@ -75,7 +75,7 @@ final class OwnSettings {
             String file = checkout.relativize(workflow).toString();
             if (!Workflows.inCheckout(checkout, workflow)) {
                 reading.note(
-                        note(
+                        notRead(
                                 "this workflow lies outside the checkout, by a link" + NOT_FOLLOWED,
                                 file));
             } else {
@@ -85,8 +85,8 @@ final class OwnSettings {
         return new Answer(Optional.ofNullable(reading.taken()), reading.notes());
     }
 
-    static Unplaced note(String why, String file) {
-        return new Unplaced(why, new Place(file, 0, Origin.CHECKOUT));
+    static Unplaced notRead(String why, String file) {
+        return Unplaced.failure(why, new Place(file, 0, Origin.CHECKOUT));
     }
 
     /**

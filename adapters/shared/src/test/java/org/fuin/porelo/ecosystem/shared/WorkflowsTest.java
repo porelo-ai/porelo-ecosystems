@@ -94,4 +94,17 @@ class WorkflowsTest {
                 .as("what another folder's file says is not this project's")
                 .isEmpty();
     }
+
+    @Test
+    void aWorkflowThatCannotBeReadIsAFailureNamingIt() throws IOException {
+        workflow("bad.yml", "jobs: [");
+        workflow("good.yml", "jobs: {}");
+        workflow("large.yml", "#".repeat(BoundedFile.BY_HAND + 1));
+
+        assertThat(Workflows.unread(checkout))
+                .extracting(one -> one.place().file(), Unplaced::failure)
+                .containsExactly(
+                        tuple(".github/workflows/bad.yml", true),
+                        tuple(".github/workflows/large.yml", true));
+    }
 }

@@ -61,7 +61,7 @@ final class TracedResolve {
                                     "OTEL_EXPORTER_OTLP_ENDPOINT",
                                     "http://127.0.0.1:" + collector.getAddress().getPort()),
                             operation -> caller())) {
-                adapter.resolve(f.checkout, f.home, detected);
+                adapter.resolve(f.checkout, f.home, detected, List.of());
             }
 
             List<Sent> spans = new ArrayList<>();

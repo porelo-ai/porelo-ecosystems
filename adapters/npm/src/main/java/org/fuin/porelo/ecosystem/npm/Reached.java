@@ -49,8 +49,14 @@ final class Reached {
         return List.copyOf(notes);
     }
 
-    void note(Place at, String text) {
-        notes.add(new Unplaced(at.file(), at.line(), text));
+    /** Says what the person should know, and nothing stands in the build's way for. */
+    void remark(Place at, String text) {
+        notes.add(new Unplaced(at.file(), at.line(), text, false));
+    }
+
+    /** Names a file that was not read, or what the installation needs and a task will not have. */
+    void failure(Place at, String text) {
+        notes.add(new Unplaced(at.file(), at.line(), text, true));
     }
 
     /** Takes a finding that is no host; the first under a key stands. */

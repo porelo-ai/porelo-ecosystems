@@ -89,7 +89,18 @@ public final class Answers {
                 at.line(),
                 at.origin(),
                 unknown || at.unknown(),
-                at.note() + "; " + asked + " was asked, and not found: " + why.getMessage());
+                at.note() + "; " + missed(asked, why));
+    }
+
+    /**
+     * Says that a vendor gave no usable answer.
+     *
+     * @param asked what was asked
+     * @param why why there is none
+     * @return the sentence a person reads
+     */
+    public static String missed(String asked, ToolUnavailable why) {
+        return asked + " was asked, and not found: " + why.getMessage();
     }
 
     private static Finding finding(
@@ -111,7 +122,7 @@ public final class Answers {
                 note);
     }
 
-    private static Finding.Origin origin(Origin origin) {
+    static Finding.Origin origin(Origin origin) {
         return switch (origin) {
             case YOURS -> Finding.Origin.YOURS;
             case CHECKOUT -> Finding.Origin.CHECKOUT;

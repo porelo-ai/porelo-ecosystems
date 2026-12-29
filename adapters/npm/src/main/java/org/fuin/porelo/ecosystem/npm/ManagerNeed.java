@@ -10,9 +10,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.Tool;
 import org.fuin.porelo.ecosystem.shared.Answers;
+import org.fuin.porelo.ecosystem.shared.Asked;
 import org.fuin.porelo.ecosystem.shared.JsonNode;
 import org.fuin.porelo.ecosystem.shared.Place;
+import org.fuin.porelo.ecosystem.shared.Tools;
 import org.fuin.porelo.ecosystem.shared.YamlText;
 import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.nodes.Node;
@@ -23,6 +26,41 @@ import org.yaml.snakeyaml.nodes.Node;
  */
 final class ManagerNeed {
     static final String KEY = "package-manager";
+
+    /** Whose lockfile is known, and no more of it. */
+    static final String BUN = "bun";
+
+    /**
+     * What a checkout asks of its package manager.
+     *
+     * @param name the manager as the checkout names it, empty when no file names one readably
+     * @param asked what it asks of it
+     */
+    record Manager(String name, Asked asked) {
+        private static final Map<String, String> SHOWN =
+                Map.of(NPM, "npm", PNPM, "pnpm", YARN, "Yarn", NUB, "nub", BUN, "Bun");
+
+        Finding finding() {
+            return asked.finding();
+        }
+
+        /** The tool, before its version is looked up; npm alone comes with Node. */
+        Tool tool() {
+            String shown = SHOWN.get(name);
+            String unlisted = name.isEmpty() ? "package manager" : name;
+            String failure =
+                    finding().unknown()
+                            ? finding().file() + ": " + finding().note()
+                            : Tools.NOT_LOOKED_UP;
+            return Tools.tool(
+                    shown == null ? KEY : name,
+                    shown == null ? unlisted : shown,
+                    "",
+                    failure,
+                    asked.asks(),
+                    List.of());
+        }
+    }
 
     /** Without a version: the npm that comes with Node. */
     static final String NPM = "npm";
@@ -48,7 +86,28 @@ final class ManagerNeed {
 
     private ManagerNeed() {}
 
-    static Finding of(Checkout checkout) {
+    static Manager of(Checkout checkout) {
+        Manager named = named(checkout);
+        // A manager refuses a project whose engines leave it out, whoever names it.
+        Optional<JsonNode> limit = checkout.manifest().at("engines", named.name());
+        return new Manager(
+                named.name(),
+                new Asked(
+                        named.finding(),
+                        Stream.concat(
+                                        named.asked().asks().stream(),
+                                        limit.stream()
+                                                .flatMap(
+                                                        one ->
+                                                                Tools.ask(
+                                                                        one.text().orElse(""),
+                                                                        checkout.inManifest(one))
+                                                                        .stream()))
+                                .distinct()
+                                .toList()));
+    }
+
+    private static Manager named(Checkout checkout) {
         JsonNode manifest = checkout.manifest();
         Optional<JsonNode> named = manifest.at("packageManager");
         if (named.isPresent()) {
@@ -56,16 +115,17 @@ final class ManagerNeed {
             Place at = checkout.inManifest(named.get());
             return parts.matches()
                     ? known(parts.group(1), parts.group(2), at, "packageManager")
-                    : unknown(at, "packageManager names no manager with a version");
+                    : unknown("", at, "packageManager names no manager with a version");
         }
         Optional<JsonNode> dev = oneOrMore(manifest.at("devEngines", "packageManager")).findFirst();
         Optional<JsonNode> name = dev.flatMap(one -> one.at("name"));
         if (name.isPresent()) {
             String version =
                     dev.flatMap(one -> one.at("version")).flatMap(JsonNode::text).orElse("");
-            Finding lock = ofLock(checkout);
+            Manager lock = ofLock(checkout);
             // A lockfile of that manager's says more than its bare name.
-            if (version.isBlank() && lock.value().startsWith(name.get().text().orElse("") + " ")) {
+            if (version.isBlank()
+                    && lock.finding().value().startsWith(name.get().text().orElse("") + " ")) {
                 return lock;
             }
             return known(
@@ -104,7 +164,7 @@ final class ManagerNeed {
         return node.stream().flatMap(one -> one.isArray() ? one.items().stream() : Stream.of(one));
     }
 
-    private static Finding ofLock(Checkout checkout) {
+    private static Manager ofLock(Checkout checkout) {
         Path pnpm = checkout.file(Lockfiles.PNPM);
         if (Files.isRegularFile(pnpm)) {
             return ofPnpm(checkout, pnpm);
@@ -116,19 +176,24 @@ final class ManagerNeed {
         for (String name : List.of("bun.lock", "bun.lockb")) {
             if (Files.isRegularFile(checkout.file(name))) {
                 return unknown(
+                        BUN,
                         checkout.at(checkout.file(name), 0),
                         "a lockfile of Bun, a package manager this adapter does not know, so none"
                                 + " is installed for it");
             }
         }
-        return Answers.tool(
-                KEY,
+        return new Manager(
                 NPM,
-                checkout.at(checkout.file(Checkout.MANIFEST), 1),
-                "no other package manager is named: Node's own npm");
+                new Asked(
+                        Answers.tool(
+                                KEY,
+                                NPM,
+                                checkout.at(checkout.file(Checkout.MANIFEST), 1),
+                                "no other package manager is named: Node's own npm"),
+                        List.of()));
     }
 
-    private static Finding ofPnpm(Checkout checkout, Path file) {
+    private static Manager ofPnpm(Checkout checkout, Path file) {
         Node version = null;
         try {
             version = YamlText.get(Lockfiles.pnpmLock(file).root(), "lockfileVersion");
@@ -149,13 +214,14 @@ final class ManagerNeed {
                 };
         if (range.isEmpty()) {
             return unknown(
+                    PNPM,
                     checkout.at(file, lineOf(version)),
                     "the lockfile is of no version this adapter knows a pnpm for");
         }
         return inLock(checkout, PNPM, range, checkout.at(file, lineOf(version)));
     }
 
-    private static Finding ofYarn(Checkout checkout, Path file) {
+    private static Manager ofYarn(Checkout checkout, Path file) {
         if (!Lockfiles.isModernYarn(file)) {
             return inLock(checkout, YARN, "1", checkout.at(file, 1));
         }
@@ -180,6 +246,7 @@ final class ManagerNeed {
                 };
         if (range.isEmpty()) {
             return unknown(
+                    YARN,
                     checkout.at(file, lineOf(version)),
                     "the lockfile is of no version this adapter knows a Yarn for");
         }
@@ -191,31 +258,46 @@ final class ManagerNeed {
     }
 
     // A manager refuses a project whose engines leave it out, so both limits hold.
-    private static Finding inLock(Checkout checkout, String name, String range, Place at) {
+    private static Manager inLock(Checkout checkout, String name, String range, Place at) {
         String engines = checkout.manifest().at("engines", name).flatMap(JsonNode::text).orElse("");
         String both = VersionRange.both(range, engines);
         String note =
                 "a lockfile of " + name + "'s, which need not be what the project is built with";
-        return isRange(both) ? known(name, both, at, note) : known(name, range, at, note);
+        if (!isRange(both)) {
+            return known(name, range, at, note);
+        }
+        return new Manager(
+                name,
+                new Asked(
+                        known(name, both, at, note).finding(),
+                        Tools.ask(range, at).stream().toList()));
     }
 
-    private static Finding known(String name, String version, Place at, String note) {
+    private static Manager known(String name, String version, Place at, String note) {
         if (!PACKAGES.containsKey(name)) {
-            return unknown(
-                    at,
-                    note
-                            + " names a package manager this adapter does not know, so none is"
-                            + " installed for it");
+            Finding none =
+                    unknown(
+                                    name,
+                                    at,
+                                    note
+                                            + " names a package manager this adapter does not"
+                                            + " know, so none is installed for it")
+                            .finding();
+            return new Manager(name, new Asked(none, Tools.ask(version, at).stream().toList()));
         }
         String asked = version.strip();
         if (!isRange(asked)) {
-            return unknown(at, note + " names " + name + " in no version or range");
+            return unknown(name, at, note + " names " + name + " in no version or range");
         }
-        return Answers.tool(
-                KEY,
-                (name + " " + asked).strip(),
-                at,
-                VersionRange.isExact(asked) ? note : note + NOT_EXACT);
+        return new Manager(
+                name,
+                new Asked(
+                        Answers.tool(
+                                KEY,
+                                (name + " " + asked).strip(),
+                                at,
+                                VersionRange.isExact(asked) ? note : note + NOT_EXACT),
+                        Tools.ask(asked, at).stream().toList()));
     }
 
     private static boolean isRange(String written) {
@@ -227,7 +309,8 @@ final class ManagerNeed {
         }
     }
 
-    private static Finding unknown(Place at, String note) {
-        return Answers.unknown(Finding.Part.TOOLS, KEY, at, note);
+    private static Manager unknown(String name, Place at, String note) {
+        return new Manager(
+                name, new Asked(Answers.unknown(Finding.Part.TOOLS, KEY, at, note), List.of()));
     }
 }

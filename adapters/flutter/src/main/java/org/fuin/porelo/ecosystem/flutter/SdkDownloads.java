@@ -43,6 +43,14 @@ final class SdkDownloads {
                     "GET",
                     "/dart-archive/channels/stable/release/{version}/sdk/{file}");
 
+    /**
+     * A Flutter SDK.
+     *
+     * @param archives its archives
+     * @param dart the version of the Dart SDK inside, empty when the vendor does not say
+     */
+    record WithDart(ToolArchives archives, String dart) {}
+
     /** A release with the version it is chosen by. */
     private record Release(SdkVersion version, JsonNode content) {}
 
@@ -57,7 +65,7 @@ final class SdkDownloads {
      *
      * @throws ToolUnavailable when there is none, or the vendor does not say
      */
-    ToolArchives flutter(SdkRange flutter, SdkRange dart) {
+    WithDart flutter(SdkRange flutter, SdkRange dart) {
         Release newest =
                 items(VendorJson.parse(fetch, FLUTTER_INDEX, FLUTTER_RELEASES), "releases")
                         .filter(SdkDownloads::isStableForX64)
@@ -71,14 +79,17 @@ final class SdkDownloads {
                         .max(Comparator.comparing(Release::version))
                         .orElseThrow(
                                 () -> new ToolUnavailable("no stable Flutter release meets it"));
-        return new ToolArchives(
-                new ToolArchives.Found(
-                        new ToolDownload(
-                                newest.version().toString(),
-                                FLUTTER + VendorJson.text(newest.content(), "archive"),
-                                VendorJson.text(newest.content(), "sha256"),
-                                HOSTS)),
-                NO_FLUTTER_FOR_ARM64);
+        ToolArchives archives =
+                new ToolArchives(
+                        new ToolArchives.Found(
+                                new ToolDownload(
+                                        newest.version().toString(),
+                                        FLUTTER + VendorJson.text(newest.content(), "archive"),
+                                        VendorJson.text(newest.content(), "sha256"),
+                                        HOSTS)),
+                        NO_FLUTTER_FOR_ARM64);
+        return new WithDart(
+                archives, dartOf(newest.content()).map(SdkVersion::toString).orElse(""));
     }
 
     /**
@@ -151,11 +162,10 @@ final class SdkDownloads {
 
     // A release that does not name its Dart SDK, or names a pre-release, is not known to fit.
     private static boolean holdsDart(JsonNode release, SdkRange dart) {
-        return dart.equals(SdkRange.ANY)
-                || release.at("dart_sdk_version")
-                        .flatMap(JsonNode::text)
-                        .flatMap(SdkVersion::of)
-                        .filter(dart::allows)
-                        .isPresent();
+        return dart.equals(SdkRange.ANY) || dartOf(release).filter(dart::allows).isPresent();
+    }
+
+    private static Optional<SdkVersion> dartOf(JsonNode release) {
+        return release.at("dart_sdk_version").flatMap(JsonNode::text).flatMap(SdkVersion::of);
     }
 }

@@ -48,8 +48,12 @@ record UserSettings(
     record Mirror(
             String id, String url, String mirrorOf, String layouts, boolean blocked, Place place) {}
 
-    /** A value of the settings that cannot be taken as it is written. */
-    record Unread(String what, String why, Place place) {}
+    /**
+     * A value of the settings that cannot be taken as it is written.
+     *
+     * @param stops whether Maven stops on it, instead of filling it in where the build runs
+     */
+    record Unread(String what, String why, Place place, boolean stops) {}
 
     /** A server, by its place alone; nothing it sends. */
     record Server(Place place) {}

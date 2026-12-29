@@ -65,7 +65,8 @@ class SdkResolverTest {
                             }
                             throw new IOException("not asked: " + uri);
                         })
-                .resolve(List.of(asked));
+                .resolve(List.of(asked), List.of())
+                .findings();
     }
 
     private static String line(List<Finding> findings, String key) {
@@ -157,7 +158,10 @@ class SdkResolverTest {
                                             ? "b".repeat(64) + " *dartsdk-linux-x64-release.zip"
                                             : DARTS;
                                 })
-                        .resolve(List.of(Answers.tool("dart.version", "^3.4.0", AT, "asked")));
+                        .resolve(
+                                List.of(Answers.tool("dart.version", "^3.4.0", AT, "asked")),
+                                List.of())
+                        .findings();
 
         assertThat(all.getFirst().unknown())
                 .as("status %s, 0 for no answer", status)

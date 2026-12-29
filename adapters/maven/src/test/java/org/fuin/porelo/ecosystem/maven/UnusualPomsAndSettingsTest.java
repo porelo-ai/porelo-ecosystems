@@ -92,9 +92,13 @@ class UnusualPomsAndSettingsTest extends UnusualCheckoutCase {
         f.localPom("org.example", "large", "1", large + project("large", ""))
                 .pom("pom.xml", project("child", parent("large", "")));
 
-        assertThat(f.answer().unknowns())
+        assertThat(f.answer().unplaced())
                 .as("the guard's own refusal reaches the answer")
-                .anyMatch(u -> u.what().endsWith("large-1.pom") && u.why().startsWith("refused"));
+                .anyMatch(
+                        u ->
+                                u.failure()
+                                        && u.place().file().endsWith("large-1.pom")
+                                        && u.note().startsWith("refused"));
     }
 
     /** Harm prevented: each refused pom keeps a file open, for as long as the adapter runs. */

@@ -18,7 +18,7 @@ contract. Porelo names no build tool itself. The contract is described in
 
 Porelo asks every adapter it finds when a project file is made: by `porelo project init`, or at a first
 `porelo task start` in a checkout without a `project.yml`. First it asks the adapter to describe itself: the Maven
-adapter names one service, `build-tool` on the contract `Ecosystem` at version 5.0, with the functions `detect`,
+adapter names one service, `build-tool` on the contract `Ecosystem` at version 6.0, with the functions `detect`,
 `configure`, `resolve`, `offered-credentials` and `offered-secret` and the credential kinds `basic` and `header` that
 Porelo's broker lends its repositories. The other adapters leave the two `offered` functions out: the person records
 their credentials with Porelo.
@@ -26,7 +26,7 @@ Porelo refuses an adapter whose describe it does not speak, and calls no functio
 
 1. **Detect** reads the checkout and the person's own settings for the tool, offline, and returns what it found, each
    value with its file and line, and what it could not place. A value it cannot read without running code is unknown,
-   with where it is set.
+   with where it is set. It names [the kind of project and its tools](#the-tools-and-what-failed) too.
 2. **Resolve** asks each tool's vendor for the exact version of what the project asks, and the archive's checksum: the
    one step that asks anyone outside, and it asks again only after a lost connection, a server error or a rate limit,
    within the call's time. Offline, or on a vendor's failure, the draft says unknown and names
@@ -48,6 +48,37 @@ Porelo refuses an adapter whose describe it does not speak, and calls no functio
 
 Once `project.yml` exists, what stands in it is the person's: an adapter only helps a project start, and Porelo never
 compares it with an adapter's answer again.
+
+## The tools and what failed
+
+Detect names the kind of project (Node, Java, Python, Flutter or Dart) and every tool the adapter sets up; Resolve
+answers the same tools again, with what its lookup found. Each tool holds:
+
+- **its version**, the one a task gets: after the lookup, and before it where it is known already, such as the one a
+  wrapper names or a package of Ubuntu's brings;
+- **what the project asks for**, each version or range with its file and line. It stays when the lookup puts one
+  version in a range's place. The versions a workflow tests are a choice, named only where they decide;
+- **what is wrong**, or nothing. A place the version there does not meet, such as an enforcer's rule beside a wrapper,
+  is named with what it asks;
+- **the findings that set it up**, so the person sees which lines belong to it.
+
+| Version | Failure | What it means |
+|---|---|---|
+| yes | no | set up as asked, or fetched by the project's own wrapper |
+| no | no | there, in a version nobody chose and nothing asks for, such as the npm inside Node |
+| yes | yes | there, otherwise than the project asks |
+| no | yes | not there, or not known to be what is asked; before the lookup, `not looked up` |
+
+A tool with no archive for this machine's processor is a failure; one missing only for the other processor is told in
+the note.
+
+What an adapter could not place is either a failure or a remark:
+
+- **A failure** is a file or folder it could not read whole, or something the build needs and a task will not have,
+  such as a program no known package holds, the Android SDK or a login Porelo cannot serve. A pom Maven's model
+  builder refuses, a missing module or parent, and settings Maven stops on are failures.
+- **A remark** is what the person should know and nothing stands in the way for: a tool only the project's own scripts
+  install, an option not followed, a profile left off, or an address the build's code makes.
 
 ## Where Porelo looks for adapters
 

@@ -55,7 +55,7 @@ final class WorkflowSteps {
         Optional<String> text = BoundedFile.text(workflow, BoundedFile.BY_HAND);
         if (text.isEmpty()) {
             notes.add(
-                    OwnSettings.note(
+                    OwnSettings.notRead(
                             "this workflow is too large or cannot be read"
                                     + OwnSettings.NOT_FOLLOWED,
                             file));
@@ -66,7 +66,7 @@ final class WorkflowSteps {
             source = YamlText.parse(text.get());
         } catch (IOException e) {
             notes.add(
-                    OwnSettings.note(
+                    OwnSettings.notRead(
                             "this workflow is no YAML GitHub reads" + OwnSettings.NOT_FOLLOWED,
                             file));
             return;
@@ -161,7 +161,7 @@ final class WorkflowSteps {
             }
             if (shell.tooDeep()) {
                 notes.add(
-                        new Unplaced(
+                        Unplaced.failure(
                                 "a command here is nested too deep to read"
                                         + OwnSettings.NOT_FOLLOWED,
                                 place));
@@ -173,7 +173,7 @@ final class WorkflowSteps {
                 taken = Answers.rule(OwnSettings.KEY, path.get(), place, WORKFLOW_NOTE);
             } else if (!taken.value().equals(path.get()) && beside.add(path.get())) {
                 notes.add(
-                        new Unplaced(
+                        Unplaced.remark(
                                 "the build here passes "
                                         + path.get()
                                         + " to Maven, beside "

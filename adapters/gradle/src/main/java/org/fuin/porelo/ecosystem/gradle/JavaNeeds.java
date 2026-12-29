@@ -14,10 +14,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.Tool;
+import org.fuin.porelo.ecosystem.api.ToolAsk;
 import org.fuin.porelo.ecosystem.shared.Answers;
 import org.fuin.porelo.ecosystem.shared.FilePlaces;
 import org.fuin.porelo.ecosystem.shared.Place;
 import org.fuin.porelo.ecosystem.shared.PropertiesFile;
+import org.fuin.porelo.ecosystem.shared.Tools;
 
 /**
  * The JDKs a build asks for: one that runs Gradle, and each toolchain beside it, since Gradle takes
@@ -28,6 +31,9 @@ final class JavaNeeds {
      * The JDK that runs Gradle. A name of its own: Maven's adapter answers {@code java.version}.
      */
     static final String MAIN = "gradle.java.version";
+
+    /** The key of a JDK among the tools, one entry for each release. */
+    static final String JAVA = "java";
 
     /** A JDK beside it, followed by its major version. */
     static final String TOOLCHAIN = "gradle.toolchain.";
@@ -63,8 +69,8 @@ final class JavaNeeds {
     private static final int LONGEST_VERSION = 500;
 
     private final FilePlaces places;
-    private final TreeMap<Integer, Place> toolchains = new TreeMap<>();
-    private final TreeMap<Integer, Place> compatible = new TreeMap<>();
+    private final TreeMap<Integer, List<Place>> toolchains = new TreeMap<>();
+    private final TreeMap<Integer, List<Place>> compatible = new TreeMap<>();
     private final List<Computed> computed = new ArrayList<>();
     // One text for each block, which every version in it asks for its vendor.
     private final Map<String, String> vendors = new IdentityHashMap<>();
@@ -93,7 +99,7 @@ final class JavaNeeds {
             }
             for (Matcher one : script.find(COMPATIBILITY)) {
                 number(one.group(1))
-                        .ifPresent(major -> compatible.putIfAbsent(major, at(script, one.start())));
+                        .ifPresent(major -> note(compatible, major, at(script, one.start())));
             }
         }
     }
@@ -115,13 +121,14 @@ final class JavaNeeds {
      * @param otherwise the place of the JDK nothing asks for
      */
     List<Finding> findings(GradleJava gradle, Place otherwise) {
-        Map<Integer, Place> beside = new HashMap<>(toolchains);
+        Map<Integer, Place> beside = new HashMap<>();
+        toolchains.forEach((major, at) -> beside.put(major, at.getFirst()));
         daemon.ifPresent(major -> beside.putIfAbsent(major, daemonAt));
         if (toolchains.isEmpty() && computed.isEmpty()) {
             compatible.forEach(
                     (major, place) -> {
                         if (!gradle.runsOn(major)) {
-                            beside.putIfAbsent(major, place);
+                            beside.putIfAbsent(major, place.getFirst());
                         }
                     });
         }
@@ -136,11 +143,11 @@ final class JavaNeeds {
             why = "the JDK the checkout pins for Gradle's daemon";
         } else if (toolchain.isPresent()) {
             main = toolchain.get();
-            at = place(toolchains, main);
+            at = first(toolchains, main);
             why = "the newest toolchain the build asks for that this Gradle runs on";
         } else if (compatibility.isPresent()) {
             main = compatibility.get();
-            at = place(compatible, main);
+            at = first(compatible, main);
             why = "the Java the build compiles for, which this Gradle runs on";
         } else {
             main = gradle.newestLongTerm();
@@ -161,8 +168,55 @@ final class JavaNeeds {
         return all;
     }
 
-    private static Optional<Integer> newest(TreeMap<Integer, Place> asked, GradleJava gradle) {
+    /**
+     * The JDKs among the findings as tools, each with every place that asks for its release. A
+     * distribution's package sets one up before any lookup.
+     *
+     * @param findings what {@link #findings} answered
+     */
+    List<Tool> tools(List<Finding> findings) {
+        List<Tool> all = new ArrayList<>();
+        for (Finding jdk : findings) {
+            if (!jdk.key().equals(MAIN) && !jdk.key().startsWith(TOOLCHAIN)) {
+                continue;
+            }
+            int major = Integer.parseInt(jdk.value());
+            String name = "package." + packageOf(major);
+            List<Finding> packages =
+                    findings.stream().filter(one -> one.key().equals(name)).toList();
+            all.add(
+                    Tools.tool(
+                            JAVA,
+                            "Java",
+                            packages.isEmpty() ? "" : jdk.value(),
+                            packages.isEmpty() ? Tools.NOT_LOOKED_UP : "",
+                            asks(major),
+                            packages));
+        }
+        return all;
+    }
+
+    private List<ToolAsk> asks(int major) {
+        List<Place> asking = new ArrayList<>();
+        daemon.filter(asked -> asked == major).ifPresent(asked -> asking.add(daemonAt));
+        asking.addAll(toolchains.getOrDefault(major, List.of()));
+        asking.addAll(compatible.getOrDefault(major, List.of()));
+        return asking.stream()
+                .flatMap(at -> Tools.ask(Integer.toString(major), at).stream())
+                .toList();
+    }
+
+    private static Optional<Integer> newest(
+            TreeMap<Integer, List<Place>> asked, GradleJava gradle) {
         return asked.descendingKeySet().stream().filter(gradle::runsOn).findFirst();
+    }
+
+    private static void note(Map<Integer, List<Place>> asked, int major, Place at) {
+        asked.computeIfAbsent(major, first -> new ArrayList<>()).add(at);
+    }
+
+    private static Place first(Map<Integer, List<Place>> asked, int major) {
+        return Objects.requireNonNull(asked.get(major), "a version asked somewhere").getFirst();
     }
 
     private static Place place(Map<Integer, Place> asked, int major) {
@@ -232,7 +286,7 @@ final class JavaNeeds {
         }
         Optional<Integer> literal = number(version);
         if (literal.isPresent()) {
-            toolchains.putIfAbsent(literal.get(), at(script, offset));
+            note(toolchains, literal.get(), at(script, offset));
             return;
         }
         Matcher named = IN_CATALOG.matcher(version);
@@ -242,8 +296,10 @@ final class JavaNeeds {
                         : Optional.empty();
         Optional<Integer> cataloged = entry.map(Catalog.Entry::value).flatMap(JavaNeeds::number);
         if (cataloged.isPresent()) {
-            toolchains.putIfAbsent(
-                    cataloged.get(), places.of(catalog.file(), entry.orElseThrow().line()));
+            note(
+                    toolchains,
+                    cataloged.get(),
+                    places.of(catalog.file(), entry.orElseThrow().line()));
         } else {
             computed.add(new Computed(at(script, offset), ""));
         }

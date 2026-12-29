@@ -46,13 +46,13 @@ final class ProjectFile {
             if (!toml.hasErrors()) {
                 return new ProjectFile(file, text, toml);
             }
-            reading.hidden(
+            reading.failed(
                     file,
                     toml.errors().getFirst().position().line(),
                     "is no valid TOML from here on, so nothing in it is known");
         } catch (StackOverflowError e) {
             // The parser goes down once for each level of nesting.
-            reading.hidden(file, 0, "is nested too deeply to be read, so nothing in it is known");
+            reading.failed(file, 0, "is nested too deeply to be read, so nothing in it is known");
         }
         return new ProjectFile(file, "", Toml.parse(""));
     }

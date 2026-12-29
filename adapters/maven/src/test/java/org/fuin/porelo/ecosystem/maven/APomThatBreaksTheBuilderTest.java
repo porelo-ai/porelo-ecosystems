@@ -28,9 +28,9 @@ class APomThatBreaksTheBuilderTest extends UnusualCheckoutCase {
         RepositoryHostsAnswer answer = f.answer();
 
         assertThat(hosts(answer)).as("the rest answers").contains("r.example.org");
-        assertThat(answer.unknowns())
+        assertThat(answer.unplaced())
                 .as("the pom named")
-                .anyMatch(u -> u.place().file().equals("bad/pom.xml"));
+                .anyMatch(u -> u.failure() && u.place().file().equals("bad/pom.xml"));
     }
 
     private static String doubling(String reference) {
@@ -60,9 +60,9 @@ class APomThatBreaksTheBuilderTest extends UnusualCheckoutCase {
                                 + "</many></properties>\n"
                                 + repository("r", "https://${many}.example.org/")));
 
-        assertThat(f.answer().unknowns())
+        assertThat(f.answer().unplaced())
                 .as("an answer, not a crash")
-                .anyMatch(u -> u.why().startsWith("refused"));
+                .anyMatch(u -> u.failure() && u.note().startsWith("refused"));
     }
 
     @Test

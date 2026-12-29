@@ -143,7 +143,7 @@ final class Registries {
         try {
             root = Lockfiles.yaml(file).root();
         } catch (IOException e) {
-            reached.note(
+            reached.failure(
                     checkout.at(file, 0),
                     "cannot be read, so the registries it names are not known");
             return;
@@ -183,7 +183,7 @@ final class Registries {
     private void namedCredential(String registry, Place at) {
         Optional<String> plain = HostUrl.parse("https://" + registry).map(Registries::shown);
         if (plain.isEmpty()) {
-            reached.note(at, "a credential for a registry that is named by no plain address");
+            reached.remark(at, "a credential for a registry that is named by no plain address");
             return;
         }
         credentials.add(plain.get());
@@ -225,7 +225,7 @@ final class Registries {
             }
             if (at.origin() == Origin.CHECKOUT) {
                 if (hasCredential(url.get())) {
-                    reached.note(
+                    reached.failure(
                             at,
                             note
                                     + " has a credential, and stands in the checkout's own file,"
@@ -239,7 +239,7 @@ final class Registries {
                 pastTheBroker(url.get(), at);
             }
             if (!isDeclarable(url.get().url()) || !isDefault && !SCOPE.matcher(scope).matches()) {
-                reached.note(
+                reached.failure(
                         at,
                         note
                                 + " has an address or a name that no Porelo repository can have,"
@@ -258,7 +258,7 @@ final class Registries {
     // Deleted whole, with its one call, once the broker answers for the addresses in the metadata.
     private void pastTheBroker(HostUrl url, Place at) {
         if (!at.file().isEmpty() && hasCredential(url)) {
-            reached.note(at, PAST_THE_BROKER);
+            reached.failure(at, PAST_THE_BROKER);
         }
     }
 

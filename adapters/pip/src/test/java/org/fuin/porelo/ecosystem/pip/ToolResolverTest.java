@@ -187,7 +187,9 @@ class ToolResolverTest {
                         Finding.Origin.CHECKOUT,
                         false,
                         "what Detect said");
-        return new ToolResolver((route, uri) -> answer(uri)).resolve(List.of(asked));
+        return new ToolResolver((route, uri) -> answer(uri))
+                .resolve(List.of(asked), List.of())
+                .findings();
     }
 
     private String answer(URI uri) throws IOException {
