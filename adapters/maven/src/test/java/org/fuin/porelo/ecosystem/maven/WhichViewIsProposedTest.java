@@ -87,6 +87,33 @@ class WhichViewIsProposedTest extends DetectionCase {
         assertThat(views()).singleElement().asString().startsWith("false pom.xml:");
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "jpackage, true",
+        "${java.home}/bin/jpackage, true",
+        "C:\\\\jdk\\\\jpackage.exe, true",
+        "jlink, false",
+        "java, false"
+    })
+    void aProgramPackedByJpackageThroughTheExecPluginOpensAWindow(String command, boolean window)
+            throws IOException {
+        String packed =
+                plugin(
+                        "org.codehaus.mojo",
+                        "exec-maven-plugin",
+                        "<executions><execution><configuration><executable>"
+                                + command
+                                + "</executable></configuration></execution></executions>");
+        String profile =
+                "<profiles><profile><id>win</id><activation><os><family>windows</family></os>"
+                        + "</activation>%s</profile></profiles>";
+        for (String build : List.of(packed, profile.formatted(packed))) {
+            f.pom("pom.xml", Fixture.project("a", JAVAFX + build));
+
+            assertThat(views()).as(build).hasSize(window ? 1 : 0);
+        }
+    }
+
     @Test
     void aSwingLibraryProposesNoView() throws IOException {
         f.pom("pom.xml", Fixture.project("a", "")).pom("src/main/java/a/A.java", WINDOW);

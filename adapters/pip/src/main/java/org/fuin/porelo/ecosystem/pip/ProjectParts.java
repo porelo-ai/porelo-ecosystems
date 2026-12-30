@@ -4,13 +4,16 @@ import java.io.IOException;
 import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.fuin.porelo.ecosystem.shared.BoundedFile;
 import org.fuin.porelo.ecosystem.shared.NotTheProgram;
 import org.fuin.porelo.ecosystem.shared.Workflows;
@@ -47,6 +50,8 @@ final class ProjectParts {
     private final List<Library> libraries = new ArrayList<>();
     private final List<Start> starts = new ArrayList<>();
     private final boolean packaged;
+    private final boolean namesItsNeeds;
+    private final Set<String> own;
     private boolean requirementsFile;
 
     ProjectParts(Reading reading, ProjectFile project, IniFile setup) {
@@ -54,12 +59,14 @@ final class ProjectParts {
         Path setupFile = checkout.resolve("setup.cfg");
         Path script = checkout.resolve("setup.py");
         this.packaged =
-                project.holds("project")
-                        || project.holds("build-system")
+                project.holds("build-system")
+                        || project.isTrue("tool", "uv", "package")
                         || project.holds("tool", "poetry")
                         || setup.holds("metadata")
                         || setup.holds("options")
                         || Files.isRegularFile(script);
+        this.namesItsNeeds = project.holds("project", "dependencies");
+        this.own = own(project);
         project(project);
         for (IniFile.Line line : setup.value("options", "install_requires")) {
             library(line.text(), setupFile, line.number());
@@ -83,9 +90,36 @@ final class ProjectParts {
         return List.copyOf(starts);
     }
 
-    /** Whether it is run from its folder: nothing packages it, and a file says what it needs. */
+    /** Whether it is run from its folder: nothing packages it, and it says what it needs. */
     boolean isLoose() {
-        return !packaged && requirementsFile;
+        return !packaged && (requirementsFile || namesItsNeeds);
+    }
+
+    /**
+     * Whether a library is developed in this checkout, so that naming it makes no program of it.
+     */
+    boolean isOwn(Library library) {
+        return own.contains(library.name());
+    }
+
+    private Set<String> own(ProjectFile project) {
+        return project.keys("tool", "uv", "sources").stream()
+                .filter(
+                        name ->
+                                project.isTrue("tool", "uv", "sources", name, "workspace")
+                                        || project.text("tool", "uv", "sources", name, "path")
+                                                .filter(one -> isInside(one.text()))
+                                                .isPresent())
+                .map(ProjectParts::normal)
+                .collect(Collectors.toSet());
+    }
+
+    private boolean isInside(String path) {
+        try {
+            return checkout.resolve(path).normalize().startsWith(checkout);
+        } catch (InvalidPathException e) {
+            return false;
+        }
     }
 
     private void project(ProjectFile project) {
@@ -182,12 +216,15 @@ final class ProjectParts {
         }
     }
 
+    private static String normal(String name) {
+        return name.toLowerCase(Locale.ROOT).replaceAll("[-_.]+", "-");
+    }
+
     private void library(String written, Path file, int line) {
         Matcher named = NAME.matcher(written.strip());
         if (named.matches()
                 && (named.group(3) == null || !NOT_HERE.matcher(named.group(3)).find())) {
-            String name = named.group(1).toLowerCase(Locale.ROOT).replaceAll("[-_.]+", "-");
-            libraries.add(new Library(name, file, line));
+            libraries.add(new Library(normal(named.group(1)), file, line));
         }
     }
 }

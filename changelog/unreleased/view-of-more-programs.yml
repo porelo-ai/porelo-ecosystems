@@ -1,0 +1,2 @@
+title: The adapters propose a `view` for more programs - with Gradle one that names JavaFX only in its `module-info.java`, with Maven one that `exec-maven-plugin` packs with `jpackage`, with pip one without a start script that nothing packages and one that opens a GTK window - and with npm no longer for the pages of a framework in its own repository or for a library for Electron.
+type: fixed

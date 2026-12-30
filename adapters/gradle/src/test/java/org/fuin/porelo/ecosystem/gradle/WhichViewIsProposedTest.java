@@ -179,6 +179,49 @@ class WhichViewIsProposedTest extends DetectionCase {
         assertThat(views()).containsExactly("true " + page + ":0");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"javafx.controls", "transitive javafx.fxml", "static javafx.controls"})
+    void aProgramThatNamesJavaFxOnlyInItsModuleFileOpensAWindow(String required)
+            throws IOException {
+        f.write("settings.gradle", "include 'gui'")
+                .write("gui/build.gradle", APPLICATION)
+                .write(
+                        "gui/src/main/java/module-info.java",
+                        "module a {\n    /*\n    requires javafx.controls;\n    */\n    // requires javafx.controls;\n    requires "
+                                + required
+                                + ";\n}\n");
+
+        assertThat(views()).containsExactly("false gui/src/main/java/module-info.java:6");
+    }
+
+    @Test
+    void aModuleMayMakeItsProgramByAPluginOfTheBuildsOwn() throws IOException {
+        f.write("settings.gradle", "include 'gui', 'controls'")
+                .write("buildSrc/src/main/groovy/my.app.gradle", "plugins { id 'application' }")
+                .write("controls/build.gradle", "plugins { id 'java-library' }")
+                .write(
+                        "controls/src/main/java/module-info.java",
+                        "module b { requires javafx.controls; }")
+                .write("buildSrc/src/main/groovy/my.gui.gradle", "plugins { id 'my.app' }")
+                .write("gui/build.gradle", "plugins { id 'my.gui' }")
+                .write("gui/src/main/java/module-info.java", "module a { requires javafx.fxml; }");
+
+        assertThat(views()).containsExactly("false gui/src/main/java/module-info.java:1");
+    }
+
+    @Test
+    void aLibraryModuleBesideAProgramProposesNoView() throws IOException {
+        f.write("settings.gradle", "include 'cli', 'controls'")
+                .write("cli/build.gradle", APPLICATION)
+                .write("cli/src/main/java/module-info.java", "module a { requires javafx.base; }")
+                .write("controls/build.gradle", "plugins { id 'java-library' }")
+                .write(
+                        "controls/src/main/java/module-info.java",
+                        "module b { requires javafx.controls; }");
+
+        assertThat(views()).isEmpty();
+    }
+
     @Test
     void vaadinNeedsABrowserAlsoBesideAWindow() throws IOException {
         f.write("settings.gradle", "include 'a', 'b'")

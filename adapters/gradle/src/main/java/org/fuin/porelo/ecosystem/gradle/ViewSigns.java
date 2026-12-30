@@ -3,8 +3,10 @@ package org.fuin.porelo.ecosystem.gradle;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -21,6 +23,13 @@ final class ViewSigns {
     private static final Pattern IDE =
             Pattern.compile("org\\.jetbrains\\.intellij(?:\\.platform(?:\\.module)?)?");
     private static final String JAVAFX_PLUGIN = "org.openjfx.javafxplugin";
+    // Not where a block comment ends further on that began before it.
+    private static final Pattern REQUIRES_JAVAFX =
+            Pattern.compile(
+                    "^(?:[^/*\\n]*[{;])?[ \\t]*requires\\s+(?:(?:transitive|static)\\s+)*"
+                            + "javafx\\.(?:controls|fxml)\\s*;"
+                            + "(?![^*/]*+(?:(?:\\*++(?!/)|/(?!\\*))[^*/]*+)*+\\*++/)",
+                    Pattern.MULTILINE);
     private static final Pattern COMPOSE =
             Pattern.compile("\\bcompose\\s*\\.\\s*desktop\\s*(?:\\.\\s*application\\s*)?\\{");
     private static final Pattern DESKTOP = Pattern.compile("\\bdesktop\\s*\\{");
@@ -109,6 +118,7 @@ final class ViewSigns {
         String javafx = "a program made with JavaFX";
         return plugin(JAVAFX_PLUGIN::equals, false, javafx)
                 .or(() -> library(name -> name.startsWith("org.openjfx:"), false, javafx))
+                .or(() -> moduleFile(javafx))
                 .or(
                         () ->
                                 JavaViews.swing(modules().stream().map(ViewSigns::sources).toList())
@@ -120,18 +130,49 @@ final class ViewSigns {
     }
 
     private boolean makesAProgram() {
+        return scripts.stream().anyMatch(this::makesAProgram);
+    }
+
+    private boolean makesAProgram(Script script) {
+        return files.plugins(script).stream().anyMatch(one -> one.id().equals("application"))
+                || script.find(APPLICATION).stream()
+                        .anyMatch(one -> script.blocksAt(one.start()).contains("plugins"))
+                || script.find(MAIN_CLASS).stream().anyMatch(one -> !runsAnything(script, one));
+    }
+
+    // By its own script, or by a convention plugin of the build's own, whose script has its name.
+    private boolean isAProgram(Script script) {
+        return isAProgram(script, new HashSet<>());
+    }
+
+    private boolean isAProgram(Script script, Set<Path> seen) {
+        if (!seen.add(script.file())) {
+            return false;
+        }
+        return makesAProgram(script)
+                || files.plugins(script).stream()
+                        .filter(BuildFiles.Plugin::applied)
+                        .anyMatch(
+                                plugin ->
+                                        scripts.stream()
+                                                .filter(one -> isOf(plugin.id(), one))
+                                                .anyMatch(one -> isAProgram(one, seen)));
+    }
+
+    private static boolean isOf(String plugin, Script script) {
+        String name = script.file().getFileName().toString();
+        return name.equals(plugin + ".gradle") || name.equals(plugin + ".gradle.kts");
+    }
+
+    // A library requires JavaFX in the same way, so the module itself must make the program.
+    private Optional<Finding> moduleFile(String note) {
+        SourceSearch required = new SourceSearch(file -> true, folder -> false, REQUIRES_JAVAFX);
         return scripts.stream()
-                .anyMatch(
-                        script ->
-                                files.plugins(script).stream()
-                                                .anyMatch(one -> one.id().equals("application"))
-                                        || script.find(APPLICATION).stream()
-                                                .anyMatch(
-                                                        one ->
-                                                                script.blocksAt(one.start())
-                                                                        .contains("plugins"))
-                                        || script.find(MAIN_CLASS).stream()
-                                                .anyMatch(one -> !runsAnything(script, one)));
+                .filter(this::isAProgram)
+                .map(script -> folder(script).resolve("src/main/java/module-info.java"))
+                .flatMap(file -> required.in(file).stream())
+                .findFirst()
+                .map(one -> Answers.view(false, places.of(one.file(), one.line()), note));
     }
 
     // A task that runs a class is mostly a generator of the build's own.

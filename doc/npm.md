@@ -130,6 +130,8 @@ browser = true (next.config.mjs)
   `src/app.html`, `react-scripts` with `public/index.html`, `@angular/core` with `angular.json`; `react-dom`, `vue`,
   `svelte`, `solid-js` and `preact` with an `index.html` in the package or its `public/`.
 - **`browser = false`** comes from `electron` beside a `main`.
+- **A framework that is itself a package of the checkout** does not count: its pages are there to try it.
+- **A package that asks for `electron` as a peer** is a library for desktop apps, not one.
 - **With several packages**, one that needs a browser decides. Playgrounds and templates do not count.
 - **Folders of examples, demos, tests, benchmarks and documentation do not count.** Where the signs leave a doubt nothing is
   proposed: you then add `view` to `project.yml` yourself.

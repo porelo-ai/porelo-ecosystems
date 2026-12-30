@@ -5,7 +5,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import org.fuin.porelo.ecosystem.api.Finding;
@@ -41,9 +43,16 @@ final class ViewSigns {
     /** The one proposal for the checkout, if any package gives a sign. */
     static Optional<Finding> of(Checkout checkout) {
         List<Finding> views = new ArrayList<>();
-        for (Workspaces.Package one : Workspaces.of(checkout)) {
+        List<Workspaces.Package> packages = Workspaces.of(checkout);
+        // Who makes a framework makes pages to try it, not a program.
+        Set<String> own =
+                packages.stream()
+                        .flatMap(one -> one.manifest().at("name").stream())
+                        .flatMap(name -> name.text().stream())
+                        .collect(Collectors.toSet());
+        for (Workspaces.Package one : packages) {
             if (!isLeftOut(checkout.root(), one.folder())) {
-                view(checkout, one).ifPresent(views::add);
+                view(checkout, one, own).ifPresent(views::add);
             }
         }
         return Answers.oneView(views);
@@ -55,9 +64,12 @@ final class ViewSigns {
                         .anyMatch(name -> NOT_THE_PROGRAM.matcher(name.toString()).matches());
     }
 
-    private static Optional<Finding> view(Checkout checkout, Workspaces.Package one) {
+    private static Optional<Finding> view(
+            Checkout checkout, Workspaces.Package one, Set<String> own) {
         Optional<JsonNode> electron = dependency(one, "electron");
-        if (electron.isPresent() && one.manifest().at("main").isPresent()) {
+        if (electron.isPresent()
+                && one.manifest().at("main").isPresent()
+                && one.manifest().at("peerDependencies", "electron").isEmpty()) {
             return Optional.of(
                     Answers.view(
                             false,
@@ -66,7 +78,8 @@ final class ViewSigns {
                             "a desktop app on Electron"));
         }
         for (Framework framework : FRAMEWORKS) {
-            if (dependency(one, framework.dependency()).isPresent()) {
+            if (!own.contains(framework.dependency())
+                    && dependency(one, framework.dependency()).isPresent()) {
                 Optional<Path> file = first(one.folder(), framework.files());
                 if (file.isPresent()) {
                     return page(checkout, file.get(), framework.dependency());
@@ -74,7 +87,7 @@ final class ViewSigns {
             }
         }
         for (String library : PAGE_LIBRARIES) {
-            if (dependency(one, library).isPresent()) {
+            if (!own.contains(library) && dependency(one, library).isPresent()) {
                 return first(one.folder(), PAGES).flatMap(file -> page(checkout, file, library));
             }
         }

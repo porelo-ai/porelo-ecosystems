@@ -138,6 +138,41 @@ class WhichViewIsProposedTest {
         assertThat(views()).containsExactly("true b/index.html:0");
     }
 
+    @Test
+    void aFrameworksOwnDebugPageProposesNoView() throws IOException {
+        f.write("package.json", "{\"private\": true, \"workspaces\": [\"*/*\"]}")
+                .write("packages/vue/package.json", "{\"name\": \"vue\"}")
+                .write(
+                        "private/debug/package.json",
+                        "{\"devDependencies\": {\"vue\": \"workspace:*\"}}")
+                .write("private/debug/index.html", "");
+
+        assertThat(views()).isEmpty();
+    }
+
+    @Test
+    void anAppBesideItsLibrariesKeepsItsView() throws IOException {
+        f.write("package.json", "{\"private\": true, \"workspaces\": [\"*\"]}")
+                .write("board/package.json", "{\"name\": \"@a/board\", \"main\": \"b.js\"}")
+                .write(
+                        "app/package.json",
+                        "{\"private\": true, \"dependencies\":"
+                                + " {\"@a/board\": \"workspace:*\", \"react-dom\": \"19\"}}")
+                .write("app/index.html", "");
+
+        assertThat(views()).containsExactly("true app/index.html:0");
+    }
+
+    @Test
+    void aLibraryForElectronProposesNoView() throws IOException {
+        f.write(
+                "package.json",
+                "{\"main\": \"a.js\", \"peerDependencies\": {\"electron\": \">=9\"},"
+                        + " \"devDependencies\": {\"electron\": \"41\"}}");
+
+        assertThat(views()).isEmpty();
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {

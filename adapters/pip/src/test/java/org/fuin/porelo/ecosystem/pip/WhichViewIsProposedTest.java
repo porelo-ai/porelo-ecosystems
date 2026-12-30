@@ -20,6 +20,10 @@ class WhichViewIsProposedTest {
     private static final String TK = "import tkinter as tk\n\nroot = tk.Tk()\n";
     private static final String IS_RUN = "if __name__ == '__main__':\n    pass\n";
     private static final String STARTED = "[project]\nscripts = { a = \"a.main:run\" }\n";
+    private static final String GTK =
+            "[project]\nscripts = { a = \"a:run\" }\ndependencies = [\"PyGObject>=3\"]\n";
+    private static final String IMPORTS_GTK =
+            "import gi\nfrom gi.repository import (\n    Adw, Gtk\n)\n";
     private static final String FLASK = "from flask import Flask\napp = Flask(__name__)\n";
 
     @TempDir Path root;
@@ -91,7 +95,9 @@ class WhichViewIsProposedTest {
 
             assertThat(views()).as(pages).hasSize(1).first().asString().startsWith("true pyproj");
 
-            c.write("pyproject.toml", project.formatted(pages).replace("scripts", "other"));
+            c.write(
+                    "pyproject.toml",
+                    project.formatted(pages).replace("scripts", "other") + "\n[build-system]\n");
 
             assertThat(views()).as("%s in a library", pages).isEmpty();
         }
@@ -177,6 +183,81 @@ class WhichViewIsProposedTest {
         c.write(file, text.replace("\\n", "\n").formatted("bin/a-b"));
 
         assertThat(views()).hasSize(1).first().asString().startsWith("false " + file);
+    }
+
+    @Test
+    void aProjectNothingPacksIsAProgram() throws IOException {
+        String project = "[project]\nname = \"a\"\ndependencies = [\"streamlit\"]\n";
+        for (String packs : List.of("[build-system]\nrequires = []", "[tool.uv]\npackage = true")) {
+            c.write("pyproject.toml", project + packs);
+
+            assertThat(views()).as("a library: %s", packs).isEmpty();
+        }
+
+        c.write("pyproject.toml", project + "[tool.uv]\npackage = false");
+
+        assertThat(views()).containsExactly("true pyproject.toml:3");
+    }
+
+    @Test
+    void aFrameworkFromBesideTheCheckoutIsOneTheProgramUses() throws IOException {
+        c.write(
+                "pyproject.toml",
+                "[project]\ndependencies = [\"nicegui\"]\n"
+                        + "[tool.uv.sources]\nnicegui = { path = \"../nicegui\" }\n");
+
+        assertThat(views()).containsExactly("true pyproject.toml:2");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"path = \"lib\"", "workspace = true"})
+    void aFrameworkFromItsOwnCheckoutProposesNoView(String source) throws IOException {
+        c.write(
+                "pyproject.toml",
+                "[project]\ndependencies = [\"NiceGUI\"]\n[tool.uv.sources]\nnicegui = { "
+                        + source
+                        + " }\n");
+
+        assertThat(views()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "class App(Gtk.Application):\n    pass",
+                "class App(\n    Gtk.Application,\n):\n    pass",
+                "app = Adw.Application(application_id='a.b')",
+                "app = Gtk.Application.new('a.b', 0)",
+                "Gtk.main()"
+            })
+    void aGtkProgramWithAnOrdinaryStartScriptOpensAWindow(String made) throws IOException {
+        c.write("pyproject.toml", GTK).write("a/ui/app.py", IMPORTS_GTK + made + "\n");
+
+        assertThat(views()).containsExactly("false a/ui/app.py:5");
+    }
+
+    @Test
+    void gtkCodeInALibraryProposesNoView() throws IOException {
+        String window = IMPORTS_GTK + "Gtk.main()\n";
+        c.write("pyproject.toml", GTK).write("a/sound.py", "from gi.repository import Gst\n");
+
+        assertThat(views()).as("for sound alone").isEmpty();
+
+        c.write("a/sound.py", IMPORTS_GTK + "# Gtk.main()\nGtk.main_quit()\n");
+
+        assertThat(views()).as("nothing that makes the program").isEmpty();
+
+        c.write("a/sound.py", "Gtk = Fake()\nGtk.main()\n");
+
+        assertThat(views()).as("a stand-in for GTK").isEmpty();
+
+        c.write("a/sound.py", window).write("pyproject.toml", GTK.replace("PyGObject", "numpy"));
+
+        assertThat(views()).as("a helper for whoever has GTK").isEmpty();
+
+        c.write("pyproject.toml", GTK.replace("scripts", "other") + "[build-system]\n");
+
+        assertThat(views()).as("nothing starts it").isEmpty();
     }
 
     @Test

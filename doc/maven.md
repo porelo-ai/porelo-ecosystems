@@ -287,7 +287,8 @@ browser = true (pom.xml)
   - of a Quarkus program, with Qute or FreeMarker, or an `index.html` under `META-INF/resources/`.
 - **`browser = false`** comes from a window: JavaFX, or a main source that imports `javax.swing` and opens a `JFrame`.
 - **A window counts only in a build that makes a program:** a plugin that packs or starts one, such as `maven-jar-plugin` or
-  `javafx-maven-plugin`, names a main class. One of `exec-maven-plugin` does not count, since builds run generators with it.
+  `javafx-maven-plugin`, names a main class, or `exec-maven-plugin` runs `jpackage`. A main class of
+  `exec-maven-plugin` does not count, since builds run generators with it.
 - **Folders of examples, demos, tests, benchmarks and documentation do not count.** Where the signs leave a doubt nothing is
   proposed: you then add `view` to `project.yml` yourself.
 

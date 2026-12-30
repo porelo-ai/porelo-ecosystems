@@ -29,6 +29,16 @@ final class ViewSigns {
             Pattern.compile(
                     "^(?![ \\t]*#).*(?:(?<!def )\\bTk\\(|\\bclass\\s+\\w+\\s*\\([^)\\n]*\\bTk\\b)",
                     Pattern.MULTILINE);
+    private static final Pattern IMPORTS_GTK =
+            Pattern.compile(
+                    "^[ \\t]*from[ \\t]+gi\\.repository[ \\t]+import\\b"
+                            + "(?:[ \\t]*\\([^)]*|[^(\\n]*)\\b(?:Gtk|Adw)\\b",
+                    Pattern.MULTILINE);
+    private static final Pattern MAKES_GTK =
+            Pattern.compile(
+                    "^(?![ \\t]*#).*(?:\\bclass\\s+\\w+\\s*\\([^)]*\\b(?:Gtk|Adw)\\.Application\\b"
+                            + "|\\b(?:Gtk|Adw)\\.Application(?:\\.new)?\\(|\\bGtk\\.main\\()",
+                    Pattern.MULTILINE);
     private static final Pattern IS_RUN =
             Pattern.compile("^if\\s+__name__\\s*==\\s*[\"']__main__[\"']", Pattern.MULTILINE);
     private static final Pattern MAKES_FLASK =
@@ -63,6 +73,7 @@ final class ViewSigns {
                                         name -> WINDOWS.matcher(name).matches(),
                                         false,
                                         "a program with a window of its own"))
+                .or(this::gtk)
                 .or(this::tk);
     }
 
@@ -72,6 +83,7 @@ final class ViewSigns {
         }
         return parts.libraries().stream()
                 .filter(one -> wanted.test(one.name()))
+                .filter(one -> !parts.starts().isEmpty() || !parts.isOwn(one))
                 .findFirst()
                 .map(
                         one ->
@@ -107,6 +119,16 @@ final class ViewSigns {
                                         false,
                                         reading.place(one.file(), one.line()),
                                         "a start script declared to open a window"));
+    }
+
+    // A helper of a library opens such a window too, and PyGObject alone may serve for sound.
+    private Optional<Finding> gtk() {
+        if (parts.starts().isEmpty()
+                || parts.libraries().stream().noneMatch(one -> one.name().equals("pygobject"))) {
+            return Optional.empty();
+        }
+        return search(PYTHON, IMPORTS_GTK, MAKES_GTK)
+                .map(found -> at(found, false, "a program that opens a GTK window"));
     }
 
     private Optional<Finding> tk() {

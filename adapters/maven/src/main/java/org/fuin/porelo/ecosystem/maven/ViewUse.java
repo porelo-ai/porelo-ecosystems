@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.Model;
@@ -24,7 +25,8 @@ import org.jspecify.annotations.Nullable;
 
 /** Whether a build makes a program with a window or pages, by its effective models and sources. */
 final class ViewUse {
-    // Those that make a program of a main class. exec-maven-plugin runs generators with one too.
+    // Those that make a program of a main class. exec-maven-plugin runs generators with one too, so
+    // only the command it runs counts.
     private static final Set<String> PROGRAM_MAKERS =
             Set.of(
                     "maven-jar-plugin",
@@ -34,6 +36,8 @@ final class ViewUse {
                     "launch4j-maven-plugin",
                     "appassembler-maven-plugin",
                     "jpackage-maven-plugin");
+    // It makes a program and nothing else, so its name is enough.
+    private static final Pattern JPACKAGE = Pattern.compile("(?:.*[/\\\\])?jpackage(?:\\.exe)?");
     private static final Set<String> MAIN_CLASS = Set.of("mainClass", "Main-Class");
     private static final Set<String> JAVAFX =
             Set.of("org.openjfx:javafx-controls", "org.openjfx:javafx-fxml");
@@ -159,8 +163,16 @@ final class ViewUse {
     }
 
     private static boolean startsAProgram(Plugin plugin, Stream<Xpp3Dom> settings) {
-        return PROGRAM_MAKERS.contains(plugin.getArtifactId())
-                && settings.anyMatch(ViewUse::namesAMainClass);
+        return plugin.getKey().equals(PluginSettings.EXEC)
+                ? settings.anyMatch(ViewUse::runsJpackage)
+                : PROGRAM_MAKERS.contains(plugin.getArtifactId())
+                        && settings.anyMatch(ViewUse::namesAMainClass);
+    }
+
+    private static boolean runsJpackage(Xpp3Dom setting) {
+        Xpp3Dom executable = setting.getChild("executable");
+        String command = executable == null ? null : executable.getValue();
+        return command != null && JPACKAGE.matcher(command.strip()).matches();
     }
 
     private static boolean namesAMainClass(Xpp3Dom element) {

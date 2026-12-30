@@ -144,7 +144,11 @@ browser = true (pyproject.toml)
   `templates/` folder.
 - **`browser = false`** comes from a start script under `gui-scripts`, from PyQt, PySide or wxPython, and from a `Tk()` in the
   module a start script names.
-- **A library counts only in a program:** a project with a start script, or one with requirements files that nothing packages.
+- **A GTK window** counts with a start script of any kind, `PyGObject` among the dependencies, and a source that makes a
+  `Gtk.Application` or `Adw.Application` or calls `Gtk.main()`.
+- **A library counts only in a program:** a project with a start script, or one that nothing packages: it has no
+  `[build-system]` and no `setup.py`, and names what it needs in `[project]` or in requirements files. A framework that
+  `[tool.uv.sources]` takes from the checkout itself does not count there.
   Optional and development dependencies do not count.
 - **Folders of examples, demos, tests, benchmarks and documentation do not count.** Where the signs leave a doubt nothing is
   proposed: you then add `view` to `project.yml` yourself.

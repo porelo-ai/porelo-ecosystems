@@ -10,7 +10,7 @@ plugin and no build script: scripts are read as text, in Groovy and in Kotlin.
 | `gradle/wrapper/gradle-wrapper.properties` | the Gradle version, and the host it comes from; `gradlew` beside it runs the build |
 | `settings.gradle`, `build.gradle` and their `.kts` forms, with included builds, `buildSrc` and convention plugins | the JDKs and the repositories |
 | `gradle/libs.versions.toml` | versions, plugins and libraries the scripts take from the catalog |
-| Java files among the main sources, at most 5,000 | whether a program opens a Swing window |
+| Java files among the main sources, at most 5,000 | whether a program opens a Swing window, or requires JavaFX in its `module-info.java` |
 | `gradle/gradle-daemon-jvm.properties` | the JDK Gradle itself runs on |
 | `gradle.properties`, the project's and the one in your home folder's `.gradle` | Gradle's memory, from the project's file only; parts of repository addresses |
 | `init.gradle` and `init.d/` in your home folder's `.gradle`, also as `.kts` | your own repositories |
@@ -162,6 +162,8 @@ browser = false (build.gradle)
 - **A window counts only in a build that makes a program:** with the `application` plugin, a `mainClass` or a `Main-Class`.
   It is JavaFX, or a main source that imports `javax.swing` and opens a `JFrame`. An IntelliJ plugin and a
   `compose.desktop` block need no more.
+- **JavaFX counts by its plugin, by a dependency** on `org.openjfx`, or by a `requires` of `javafx.controls` or `javafx.fxml`
+  in the `module-info.java` of the module that makes the program itself.
 - **`browser = true`** comes from Vaadin and from a Spring Boot program with a starter for Thymeleaf, FreeMarker or Mustache,
   or an `index.html` in a folder it serves, such as `static/` or `public/` of its resources. It wins over a window.
 - **A plugin named with `apply false`** counts only where a module applies it.
