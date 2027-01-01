@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 
 /** What an effective model's plugins are configured with, and where a value of it stands. */
 final class PluginSettings {
+    static final String ANTRUN = "org.apache.maven.plugins:maven-antrun-plugin";
     static final String COMPILER = "org.apache.maven.plugins:maven-compiler-plugin";
     static final String ENFORCER = "org.apache.maven.plugins:maven-enforcer-plugin";
     static final String EXEC = "org.codehaus.mojo:exec-maven-plugin";
@@ -51,6 +52,29 @@ final class PluginSettings {
             return List.of();
         }
         return Stream.concat(used.stream(), managed).flatMap(PluginSettings::settings).toList();
+    }
+
+    // What a used plugin's executions are configured with, each over what the plugin's own
+    // configuration gives them all, and that one alone for a goal called by its name.
+    static List<Xpp3Dom> mergedConfigurations(Model model, String key) {
+        return used(model).stream()
+                .filter(p -> p.getKey().equals(key))
+                .flatMap(
+                        plugin ->
+                                settings(plugin)
+                                        .map(
+                                                own ->
+                                                        own == plugin.getConfiguration()
+                                                                ? own
+                                                                : Xpp3Dom.mergeXpp3Dom(
+                                                                        new Xpp3Dom(own),
+                                                                        plugin.getConfiguration()
+                                                                                        instanceof
+                                                                                        Xpp3Dom all
+                                                                                ? new Xpp3Dom(all)
+                                                                                : null)))
+                .map(Objects::requireNonNull)
+                .toList();
     }
 
     static boolean usedConfigurationsAbsent(Model model, String key) {

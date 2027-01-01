@@ -5,10 +5,15 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.fuin.porelo.ecosystem.maven.Fixture.project;
 
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.List;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.Unplaced;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Harm prevented: the build fails in its box on a program the image lacks. */
 class SystemPackagesTest extends DetectionCase {
@@ -157,5 +162,296 @@ class SystemPackagesTest extends DetectionCase {
                 .containsExactly(
                         tuple("exec-maven-plugin runs flutter", "pom.xml", true),
                         tuple("exec-maven-plugin runs dart", "pom.xml", true));
+    }
+
+    private static String exec(String executable, String... arguments) {
+        StringBuilder all = new StringBuilder();
+        for (String argument : arguments) {
+            all.append("<argument>").append(argument).append("</argument>");
+        }
+        return plugin(
+                "org.codehaus.mojo",
+                "exec-maven-plugin",
+                "<configuration><executable>"
+                        + executable
+                        + "</executable><arguments>"
+                        + all
+                        + "</arguments></configuration>");
+    }
+
+    private static String antrun(String target) {
+        return plugin(
+                "org.apache.maven.plugins",
+                "maven-antrun-plugin",
+                "<executions><execution><id>gen</id><configuration><target>"
+                        + target
+                        + "</target></configuration></execution></executions>");
+    }
+
+    private void scriptRun(String build, String script) throws IOException {
+        f.pom("pom.xml", project("child", build)).pom("gen.sh", script);
+    }
+
+    private List<Unplaced> notesOnScripts() {
+        return detect().unplaced().stream().filter(u -> u.note().contains(" runs gen.")).toList();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "./gen.sh",
+                "${project.basedir}/gen.sh",
+                "gen.sh",
+                "bash gen.sh",
+                "sh -e ./gen.sh",
+                "sh -c ./gen.sh",
+                "bash -euo pipefail gen.sh",
+                "bash ${project.basedir}/gen.sh"
+            })
+    void aScriptTheBuildRunsNamesThePackageOfItsProgram(String command) throws IOException {
+        String[] words = command.split(" ");
+        scriptRun(
+                exec(words[0], Arrays.copyOfRange(words, 1, words.length)),
+                "#!/bin/sh\nset -e\nprotoc --java_out=x a.proto\n");
+
+        Finding found = only("package.protobuf-compiler");
+
+        assertThat(found.note()).as("the script and its line").contains("gen.sh:3");
+        assertThat(List.of(found.file(), found.line() > 0))
+                .as("where the pom runs the script")
+                .isEqualTo(List.of("pom.xml", true));
+        assertThat(notesOnScripts()).as("nothing is left out for %s", command).isEmpty();
+        assertThat(detect().unplaced())
+                .as("the image has the shell")
+                .noneMatch(u -> u.note().contains("no package known here holds"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "<exec executable='./gen.sh'/>",
+                "<sequential><exec executable='${basedir}/gen.sh' failonerror='true'/></sequential>",
+                "<exec executable='bash'><arg value='gen.sh'/></exec>",
+                "<exec executable='sh' dir='${project.basedir}'><arg line='-e gen.sh a'/></exec>"
+            })
+    void aScriptAntrunRunsNamesThePackageOfItsProgram(String target) throws IOException {
+        scriptRun(antrun(target), "#!/bin/bash\nprotoc a.proto\n");
+
+        Finding found = only("package.protobuf-compiler");
+
+        assertThat(List.of(found.file(), found.line() > 0))
+                .as("where the pom runs the script")
+                .isEqualTo(List.of("pom.xml", true));
+    }
+
+    /** Harm prevented: a shell the plugin names for all its executions hides their scripts. */
+    @Test
+    void anExecutionsArgumentsJoinThePluginsExecutable() throws IOException {
+        scriptRun(
+                plugin(
+                        "org.codehaus.mojo",
+                        "exec-maven-plugin",
+                        "<configuration><executable>bash</executable></configuration><executions>"
+                                + "<execution><id>gen</id><configuration><arguments><argument>gen.sh"
+                                + "</argument></arguments></configuration></execution></executions>"),
+                "protoc a.proto\n");
+
+        assertThat(only("package.protobuf-compiler").note()).as("read").contains("gen.sh:1");
+        assertThat(only("package.protobuf-compiler").line())
+                .as("where the pom names the shell")
+                .isPositive();
+        assertThat(detect().unplaced())
+                .as("the image has bash")
+                .noneMatch(u -> u.note().contains("runs bash"));
+    }
+
+    /** Harm prevented: a function of a program's name hides that the program is run. */
+    @Test
+    void aProgramRunPastAFunctionOfItsNameIsNamed() throws IOException {
+        scriptRun(
+                exec("./gen.sh"),
+                "#!/bin/bash\ngit() { command git \"$@\"; }\ngit status\n"
+                        + "zip() { echo; }\nzip x\n");
+
+        assertThat(only("package.git").note()).as("behind command").contains("gen.sh:2");
+        assertThat(detect().findings())
+                .as("a function alone needs nothing")
+                .noneMatch(x -> x.key().equals("package.zip"));
+    }
+
+    /** Harm prevented: another file than the build runs is read for what the build needs. */
+    @ParameterizedTest
+    @ValueSource(strings = {"/opt/generators", "${generators}"})
+    void aScriptInADirectoryOutsideIsNotTheCheckouts(String directory) throws IOException {
+        scriptRun(
+                exec("./gen.sh")
+                        .replace(
+                                "<arguments>",
+                                "<workingDirectory>"
+                                        + directory
+                                        + "</workingDirectory><arguments>"),
+                "#!/bin/sh\nprotoc a\n");
+
+        assertThat(detect().findings())
+                .as("not the checkout's gen.sh")
+                .noneMatch(x -> x.key().equals("package.protobuf-compiler"));
+        assertThat(detect().unplaced())
+                .as("named")
+                .anyMatch(u -> u.note().startsWith("exec-maven-plugin runs ./gen.sh in a dir"));
+    }
+
+    /** Harm prevented: a script for python that Ant runs is passed over without a word. */
+    @Test
+    void aScriptOfAnotherLanguageAntrunRunsIsNamedWithItsProgram() throws IOException {
+        f.pom(
+                        "pom.xml",
+                        project(
+                                "child",
+                                antrun("<exec executable='python3'><arg value='gen.py'/></exec>")))
+                .pom("gen.py", "import os\n");
+
+        assertThat(only("package.python3").line()).as("its program").isPositive();
+        assertThat(notesOnScripts()).as("and that it is not read").hasSize(1);
+    }
+
+    /** Harm prevented: a program the build makes itself is named as one it will lack. */
+    @Test
+    void whatTheBuildMakesItselfIsNotNamedAsMissing() throws IOException {
+        f.pom("pom.xml", project("child", exec("${project.build.directory}/app")));
+
+        assertThat(detect().unplaced())
+                .as("not there before the build")
+                .noneMatch(u -> u.note().contains("target/app"));
+    }
+
+    /** Harm prevented: a script only Ant's own properties name is passed over without a word. */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "<exec executable='${shell}'><arg value='gen.sh'/></exec>",
+                "<exec executable='bash'><arg value='${shell}'/></exec>"
+            })
+    void aScriptAPropertyOfAntNamesIsNamedAsNotRead(String target) throws IOException {
+        scriptRun(antrun(target), "#!/bin/bash\nprotoc a.proto\n");
+
+        assertThat(detect().unplaced())
+                .as("said of %s", target)
+                .anyMatch(u -> u.note().startsWith("maven-antrun-plugin runs ${shell}, which"));
+    }
+
+    /** Harm prevented: a program is guessed to be a package, or noise hides the one that is not. */
+    @Test
+    void onlyProgramsNoPackageIsKnownForAreNamedInOneRemark() throws IOException {
+        scriptRun(
+                exec("./gen.sh"),
+                """
+                #!/usr/bin/env bash
+                build() {
+                  echo "a
+                  notaprogram b" | sed s/a/b/ >out 2>&1
+                }
+                function clean { rm -rf out; }
+                files=(one two
+                  three)
+                local more=() named; grep -f <(echo x) notafile
+                A=`uname \\
+                  -s`${1%% * x}${B:-a; b}
+                case "$1" in
+                  -h|--help) usage=1 ;;
+                  fast)
+                    thrift --gen java a.thrift
+                    ;;
+                  *) build;;
+                esac
+                if [[ -n $A && $B == c ]]; then clean; fi
+                for ((i = 0; i < 3; i++)); do build; done
+                ((i++))
+                for f in "${files[@]}"; do sudo env X=1 flatc "$f" &>/dev/null; done
+                while read -r line; do :; done < <(./mvnw -q help:evaluate)
+                command -v capnp >/dev/null || exit 1
+                cat <<EOF
+                buf generate
+                EOF
+                V=$(date +%s) "$JAVA_HOME/bin/java" -version
+                """);
+
+        assertThat(notesOnScripts())
+                .as("one remark for the script")
+                .singleElement()
+                .satisfies(
+                        u ->
+                                assertThat(u.note())
+                                        .as("its unknown programs, each with its line")
+                                        .contains(
+                                                "which runs thrift (gen.sh:15), sudo (gen.sh:22),"
+                                                        + " flatc (gen.sh:22); no package"));
+        assertThat(detect().findings())
+                .as("never as a package")
+                .noneMatch(x -> x.key().matches("package\\.(thrift|flatc|sudo)"));
+    }
+
+    /** Harm prevented: what a script runs through another is left unsaid, or read for ever. */
+    @Test
+    void aScriptInAScriptIsReadOnce() throws IOException {
+        scriptRun(
+                exec("./gen.sh"), "#!/bin/sh\n. ./lib.sh\nhelp\nbash tools/b.sh\n./gen.sh again\n");
+        f.pom("lib.sh", "help() { curl x; }\n")
+                .pom("tools/b.sh", "./gen.sh\nthrift a\nbash tools/b.sh\nsh -c 'zip a b'\n");
+
+        assertThat(only("package.curl").note()).as("sourced").contains("lib.sh:1");
+        assertThat(only("package.zip").note()).as("called").contains("tools/b.sh:4");
+        assertThat(notesOnScripts())
+                .as("thrift alone is unknown, help is a function")
+                .singleElement()
+                .satisfies(u -> assertThat(u.note()).contains("thrift (tools/b.sh:2); no"));
+    }
+
+    /** Harm prevented: a path after a sourced cd is looked for where the script does not run. */
+    @Test
+    void aSourcedCdMovesTheScript() throws IOException {
+        scriptRun(exec("./gen.sh"), "#!/bin/sh\n. ./env.sh\n./child.sh\n");
+        f.pom("env.sh", "cd tools\n").pom("tools/child.sh", "#!/bin/sh\nthrift\n");
+
+        assertThat(notesOnScripts())
+                .as("not read, never missing")
+                .singleElement()
+                .satisfies(u -> assertThat(u.note()).contains("./child.sh (gen.sh:3); what"));
+    }
+
+    /** Harm prevented: a script that is not read is passed over without a word. */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "./gen.py | #!/usr/bin/env python3~import os | a script for python3 | false",
+                "python3 gen.py | import os | a script for python3 | false",
+                "./gen.sh | protoc a | names no shell | false",
+                "./gen.sh | #!/bin/sh~$TOOL a | runs $TOOL (gen.sh:2); what a variable names, | false",
+                "./gen.sh | #!/bin/sh~cd x~./b.sh | runs ./b.sh (gen.sh:3); what | false",
+                "./gen.sh | #!/bin/sh~python3 \"$G\" | runs $G (gen.sh:2); | false",
+                "./gen.sh | #!/bin/sh~python3 -m pip; python3 no.py | no.py, which is missing | true",
+                "./gen.sh | #!/bin/sh~echo it's | never closed | false",
+                "./gen.sh | #!/bin/sh~./b.sh | b.sh, which is missing | true",
+                "./gen.missing | | gen.missing, which is missing | true"
+            })
+    void aScriptNotReadIsNamed(String command, String script, String why, boolean failure)
+            throws IOException {
+        String[] words = command.split(" ");
+        f.pom(
+                "pom.xml",
+                project("child", exec(words[0], Arrays.copyOfRange(words, 1, words.length))));
+        if (script != null) {
+            f.pom(words[words.length - 1], script.replace("~", "\n") + "\n");
+        }
+
+        assertThat(detect().unplaced())
+                .as("said of %s", script)
+                .filteredOn(u -> u.note().startsWith("exec-maven-plugin runs "))
+                .singleElement()
+                .satisfies(
+                        u -> {
+                            assertThat(u.note()).contains(why);
+                            assertThat(u.failure()).as("cannot be read").isEqualTo(failure);
+                        });
     }
 }

@@ -1,0 +1,2 @@
+title: The Maven adapter reads the shell scripts of the project that `exec-maven-plugin` or `maven-antrun-plugin` runs, and names the packages of the programs they call; a program it knows no package for, and a script it does not read, is named in the draft.
+type: added

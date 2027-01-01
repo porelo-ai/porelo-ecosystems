@@ -13,6 +13,7 @@ of the project.
 | `.m2/settings.xml` in your home folder, or the file `-s` names in `.mvn/maven.config` | your repositories, mirrors and proxies |
 | the global Maven settings: the file `-gs` names there, or those of the Maven your wrapper unpacked | the same |
 | `.github/workflows/` | a Maven settings file in the project that a build uses with `-s` |
+| shell scripts of the project that `exec-maven-plugin` or `maven-antrun-plugin` runs, and those they run | the programs they need |
 | Java files among the tests | the images Testcontainers starts |
 | Java files among the main sources, at most 5,000 | whether a program opens a Swing window |
 
@@ -304,6 +305,9 @@ It says so, with the file and, where there is one, the line. You then add what i
 | a value set outside every file it reads, such as an environment variable | it is not there to read |
 | a parent not in your local repository | build the project once on your machine, then ask again |
 | a program of `exec-maven-plugin` it does not know | no package is guessed |
+| a program in such a script it does not know | the program is named with its script and line, and no package is guessed |
+| such a script in another language, or a program a variable names | it says that this is not read |
+| a workflow step whose runner's labels name no system, if bash and PowerShell read it differently | it says that the step is not read |
 | a JDK a toolchain asks for | a task has no `toolchains.xml` |
 | the images of `dockerfile-maven-plugin`, `kubernetes-maven-plugin`, `openshift-maven-plugin` and `fabric8-maven-plugin` | only `docker-maven-plugin` is read |
 
