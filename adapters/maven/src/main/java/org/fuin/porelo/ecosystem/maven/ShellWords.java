@@ -11,6 +11,10 @@ import org.jspecify.annotations.Nullable;
 final class ShellWords {
     private static final Pattern WINDOWS_EXECUTABLE = Pattern.compile("\\.(cmd|bat|exe)$");
 
+    // -c, -m, -e, -n, -p and -r, alone or last of several, and a dash for the standard input.
+    private static final Pattern TEXT_GIVEN =
+            Pattern.compile("-|-[A-Za-z]*[cmenpr]|--(eval|print)");
+
     private final Shell shell;
 
     ShellWords(Shell shell) {
@@ -86,12 +90,50 @@ final class ShellWords {
             if (option.equals("--")) {
                 break;
             }
-            if (option.equals("-o")) {
-                k++;
-            } else if (!option.startsWith("--") && option.indexOf('c') > 0) {
-                command = true;
+            if (!option.startsWith("--")) {
+                command |= option.indexOf('c') > 0;
+                k += takesName(option) ? 1 : 0;
             }
         }
         return command && k < words.size() ? k : -1;
+    }
+
+    // The word of the script file a shell is given, its first that is no option; -1 for none.
+    static int file(List<String> words, int from) {
+        for (int k = from; k < words.size(); k++) {
+            String word = words.get(k);
+            if (word.startsWith("<") || word.startsWith(">") || word.equals("-s")) {
+                return -1; // it reads its standard input
+            }
+            if (!word.startsWith("-") && !word.startsWith("+")) {
+                return k;
+            }
+            k += takesName(word) ? 1 : 0;
+        }
+        return -1;
+    }
+
+    // The word of the script file python3, node or another interpreter is given; -1 where it runs a
+    // module or a text of its command line.
+    static int fileOfInterpreter(List<String> words, int from) {
+        for (int k = from; k < words.size(); k++) {
+            String word = words.get(k);
+            if (word.startsWith("<")
+                    || word.startsWith(">")
+                    || TEXT_GIVEN.matcher(word).matches()) {
+                return -1;
+            }
+            if (word.equals("-W") || word.equals("-X")) {
+                k++;
+            } else if (!word.startsWith("-")) {
+                return k;
+            }
+        }
+        return -1;
+    }
+
+    // Whether a shell's short options end with -o or -O, whose name is the next word, as -euo does.
+    private static boolean takesName(String option) {
+        return !option.startsWith("--") && (option.indexOf('o') > 0 || option.indexOf('O') > 0);
     }
 }

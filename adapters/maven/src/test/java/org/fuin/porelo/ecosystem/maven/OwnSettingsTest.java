@@ -1100,6 +1100,138 @@ class OwnSettingsTest extends DetectionCase {
                                         && x.value().equals("sub/settings.xml"));
     }
 
+    private static final String RUN = "      - run: |\n          ";
+
+    /** Harm prevented: a quoted brace opens a group, and the build's file is lost unsaid. */
+    @Test
+    void aQuotedBraceIsNoGroup() throws IOException {
+        f.pom("a/ci/s.xml", CHECKED_IN);
+        workflow("build.yml", RUN + "\"{\" x\n          cd a\n          mvn -s ci/s.xml verify\n");
+
+        assertThat(only("extension.ownSettings").value())
+                .as("cd a runs in the shell itself")
+                .isEqualTo("a/ci/s.xml");
+    }
+
+    /**
+     * Harm prevented: a quoted brace, or one in a text of several lines, closes a function's body,
+     * and the file of a directory the build never enters is taken.
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "f() {\n          '}'\n          cd a\n          }\n",
+                "f() {\n          echo \"\n          }\n          \"\n          cd a\n          }\n",
+                "if x; then\n          echo '\n          fi\n          '\n          cd a\n          fi\n"
+            })
+    void aBraceInAQuotedTextOfSeveralLinesClosesNothing(String script) throws IOException {
+        f.pom("a/ci/s.xml", CHECKED_IN);
+        workflow("build.yml", RUN + script + "          mvn -s ci/s.xml verify\n");
+
+        assertThat(detect().findings())
+                .as("a cd that may never run in %s", script)
+                .noneMatch(x -> x.key().equals("extension.ownSettings"));
+    }
+
+    /**
+     * Harm prevented: what a quoted text of several lines runs or holds is misread or misplaced.
+     */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            quoteCharacter = '^',
+            value = {
+                "echo \"~mvn -s other.xml~\"~mvn -s settings.xml | 8",
+                "V=\"$(~cd sub~mvn -s ../settings.xml help:evaluate~)\" | 7",
+                "bash -c '~set -e~mvn -s settings.xml verify~' | 7",
+                "gh pr create --body \"$(cat <<'EOF'~it's done~EOF~)\"~mvn -s settings.xml | 9",
+                "echo \"$(x # don't~)\"~mvn -s settings.xml | 7",
+                "case_x() { echo x; }~V=$(case_x)~mvn -s settings.xml | 7",
+                "echo $'it\\'s'~mvn -s settings.xml | 6",
+                "V=\"$(case $x in~a) echo \"y\";;~esac)\"~mvn -s settings.xml | 8",
+                "echo \"${A:-it's}\" ${B:-;} \"$(echo ${C#*)})\"~mvn -s settings.xml | 6",
+                "((x = 1 << 2))~mvn -s settings.xml | 6"
+            })
+    void aTextOfSeveralLinesIsReadAsOne(String script, int line) throws IOException {
+        f.pom("other.xml", CHECKED_IN);
+        workflow("build.yml", RUN + script.replace("~", "\n          ") + "\n");
+
+        Finding own = only("extension.ownSettings");
+
+        assertThat(List.of(own.value(), own.line()))
+                .as("the file and its line in %s", script)
+                .isEqualTo(List.of("settings.xml", line));
+    }
+
+    /** Harm prevented: of two files a given text passes, the second is dropped without a word. */
+    @Test
+    void aSecondSettingsFileInATextGivenToAShellIsNamed() throws IOException {
+        f.pom("other.xml", CHECKED_IN);
+        workflow(
+                "build.yml",
+                RUN
+                        + "bash -c '\n          mvn -s settings.xml verify\n"
+                        + "          mvn -s other.xml deploy\n          '\n");
+
+        assertThat(only("extension.ownSettings").value()).as("the first").isEqualTo("settings.xml");
+        assertThat(notesOn(".github/workflows/build.yml"))
+                .as("the second, at its line")
+                .singleElement()
+                .satisfies(
+                        u -> {
+                            assertThat(u.note()).contains("other.xml");
+                            assertThat(u.line()).isEqualTo(7);
+                        });
+    }
+
+    /** Harm prevented: a step whose quotes are not understood is passed over without a word. */
+    @Test
+    void aQuoteNeverClosedIsNamedOnlyWhereMavenMayReadAFile() throws IOException {
+        workflow("a.yml", RUN + "echo it's\n          mvn -s settings.xml\n");
+        f.pom(".github/workflows/b.yml", STEPS + RUN + "echo it's\n          mvn verify\n");
+
+        assertThat(notesOn(".github/workflows/a.yml"))
+                .as("named where the quote opens")
+                .singleElement()
+                .satisfies(u -> assertThat(u.line()).isEqualTo(5));
+        assertThat(notesOn(".github/workflows/b.yml")).as("no settings file").isEmpty();
+    }
+
+    /** Harm prevented: a Windows runner with a label of its own is read as bash. */
+    @Test
+    void aRunnerWhoseSystemIsNotNamedIsNotReadAsBash() throws IOException {
+        f.pom("a/ci/s.xml", CHECKED_IN).pom("ci/s.xml", CHECKED_IN);
+        workflow(
+                "build.yml",
+                onRunner("[self-hosted, win-2022]")
+                        + RUN
+                        + "Set-Location a\n          mvn -s ci/s.xml verify\n");
+
+        assertThat(detect().findings())
+                .as("never the file bash would read")
+                .noneMatch(x -> x.key().equals("extension.ownSettings"));
+        assertThat(notesOn(".github/workflows/build.yml"))
+                .as("named as not read, where its script starts")
+                .singleElement()
+                .satisfies(u -> assertThat(u.line()).isEqualTo(6));
+    }
+
+    /** Harm prevented: the file of every runner with a label of its own is lost. */
+    @ParameterizedTest
+    @ValueSource(strings = {"big", "[self-hosted, big]", "self-hosted"})
+    void aScriptBothShellsReadAlikeKeepsItsFile(String runner) throws IOException {
+        workflow("build.yml", onRunner(runner) + "      - run: mvn -B -s settings.xml verify\n");
+
+        assertThat(only("extension.ownSettings").value())
+                .as("the same in both shells on %s", runner)
+                .isEqualTo("settings.xml");
+        assertThat(notesOn(".github/workflows/build.yml")).as("nothing left unread").isEmpty();
+    }
+
+    private static String onRunner(String runner) {
+        return "jobs:\n  build:\n    runs-on: " + runner + "\n    steps:\n";
+    }
+
     /** Harm prevented: a block Porelo passes unread points the adapter out of the checkout. */
     @ParameterizedTest
     @ValueSource(strings = {"../settings.xml", "/etc/maven/settings.xml", "a/../../b.xml", ""})

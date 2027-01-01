@@ -7,7 +7,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -18,8 +17,8 @@ import org.jspecify.annotations.Nullable;
  * job's steps start.
  */
 final class ShellCommand {
-    private static final Set<String> MAVEN = Set.of("mvn", "mvnw", "mvnd");
-    private static final Set<String> SHELLS = Set.of("sh", "bash", "dash", "zsh");
+    static final Set<String> MAVEN = Set.of("mvn", "mvnw", "mvnd");
+    static final Set<String> SHELLS = Set.of("sh", "bash", "dash", "zsh");
     // Commands that move where the next ones run, under the name each stands for.
     private static final Map<String, String> MOVES =
             Map.of("cd", "cd", "pushd", "pushd", "popd", "popd");
@@ -37,25 +36,8 @@ final class ShellCommand {
     private static final Set<String> OPENS =
             Set.of("if", "while", "until", "for", "case", "select");
     private static final Set<String> CLOSES = Set.of("fi", "done", "esac");
-    // Words after which the next word is still a command's name.
-    private static final Set<String> KEYWORDS =
-            Set.of("if", "then", "else", "elif", "do", "while", "until", "!", "{");
-    // Commands that run the command after their options, with the options that take an argument.
-    private static final Map<String, Set<String>> WRAPPERS =
-            Map.of(
-                    "sudo", Set.of("-u", "-g", "-C", "-h", "-p"),
-                    "exec", Set.of("-a"),
-                    "time", Set.of("-f", "-o"),
-                    "env", Set.of("-u", "-C", "-S"),
-                    "command", Set.of(),
-                    "nohup", Set.of(),
-                    "timeout", Set.of("-s", "-k"),
-                    "xvfb-run", Set.of("-s", "-n", "-f", "-e", "-p", "-w"));
-    private static final Map<String, Set<String>> CMD_WRAPPERS = Map.of("call", Set.of());
     // Commands that always succeed, so a command after them and && surely runs.
     private static final Set<List<String>> SUCCEEDS = Set.of(List.of("true"), List.of(":"));
-    private static final Pattern ASSIGNMENT =
-            Pattern.compile("[A-Za-z_][A-Za-z0-9_]*=.*", Pattern.DOTALL);
     private static final int MAX_DEPTH = 4;
 
     /** How a step's shell reads its script. */
@@ -106,9 +88,20 @@ final class ShellCommand {
      * A settings file a line passes to Maven.
      *
      * @param file the file, from where the job's steps start
-     * @param at where in the line the word that names it starts
+     * @param at where in the script the word that names it starts
      */
     record Named(String file, int at) {}
+
+    /**
+     * One line of a script as the shell ends it, which may span several.
+     *
+     * @param named the settings files it passes to Maven, in order, from where the steps start;
+     *     none for a command that runs Maven without one, or with one relative to a directory not
+     *     known
+     * @param end where the next line starts
+     * @param unclosed whether a quote in it is never closed, so no command of it is read
+     */
+    record Line(List<Named> named, int end, boolean unclosed) {}
 
     private final Shell shell;
     private final ShellWords shellWords;
@@ -126,7 +119,6 @@ final class ShellCommand {
     // How many POSIX brace groups the lines read so far are in; a function's body is one, which
     // runs when the function is called, any number of times or never.
     private int groups;
-    private List<Heredoc> heredocs = List.of();
 
     /**
      * A script that starts in a directory of the workspace.
@@ -165,14 +157,19 @@ final class ShellCommand {
     }
 
     /**
-     * The settings file a line passes to Maven, answered from where the steps start.
+     * Reads the line of a script that starts at a place.
      *
-     * @param line one logical line of the script, its continuations joined and its comment cut
-     * @return the file; empty when no command of the line runs Maven with one, or when it is
-     *     relative to a directory not known
+     * @param script the script
+     * @param from where the line starts, the end of the one read before
+     * @return the line
      */
-    Optional<Named> settingsFile(String line) {
-        return settingsFile(line, 0);
+    Line line(String script, int from) {
+        ShellLexer parse = new ShellLexer(script, from, shell, subshells.size(), braces);
+        if (parse.unclosed()) {
+            return new Line(List.of(), script.length(), true);
+        }
+        braces = parse.braces();
+        return new Line(settingsFiles(parse, subshells, 0), parse.end(), false);
     }
 
     /**
@@ -186,75 +183,10 @@ final class ShellCommand {
         return was;
     }
 
-    /**
-     * The heredocs the line read last opens, in order.
-     *
-     * @return the heredocs; empty when it opens none
-     */
-    List<Heredoc> heredocs() {
-        return heredocs;
-    }
-
-    /**
-     * Whether a line goes on in the next one, by the shell's escape at its end.
-     *
-     * @param line one line without its comment
-     * @return whether it goes on
-     */
-    boolean continues(String line) {
-        return !line.isEmpty() && line.charAt(line.length() - 1) == shell.escape();
-    }
-
-    /**
-     * A line without its comment: from a {@code #} that starts a word outside quotes; {@code cmd}
-     * has no such comment.
-     *
-     * @param line one line
-     * @return the line up to its comment
-     */
-    String withoutComment(String line) {
-        if (shell == Shell.CMD) {
-            return line;
-        }
-        char quote = 0;
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-            if (quote == '\'') {
-                quote = c == '\'' ? 0 : quote;
-            } else if (c == shell.escape()) {
-                i++;
-            } else if (quote == '"') {
-                quote = c == '"' ? 0 : quote;
-            } else if (c == '\'' || c == '"') {
-                quote = c;
-            } else if (shell == Shell.POWERSHELL && line.startsWith("<#", i)) {
-                // A block comment's end is no comment of its own; one open past the line stays.
-                int end = line.indexOf("#>", i + 2);
-                if (end < 0) {
-                    return line;
-                }
-                i = end + 1;
-            } else if (c == '#' && (i == 0 || Character.isWhitespace(line.charAt(i - 1)))) {
-                return line.substring(0, i);
-            }
-        }
-        return line;
-    }
-
-    private Optional<Named> settingsFile(String line, int depth) {
-        if (depth > MAX_DEPTH) {
-            tooDeep = true;
-            return Optional.empty();
-        }
+    private List<Named> settingsFiles(ShellLexer parse, List<@Nullable String> open, int depth) {
         // Only a POSIX shell runs parentheses apart; their directories carry over its lines.
         boolean apartInParens = shell == Shell.POSIX;
-        List<@Nullable String> open = depth == 0 ? subshells : new ArrayList<>();
-        ShellLexer parse = new ShellLexer(line, shell, open.size(), depth == 0 ? braces : 0);
-        if (depth == 0) {
-            heredocs = List.copyOf(parse.heredocs());
-            braces = parse.braces();
-        }
-        Optional<Named> first = Optional.empty();
+        List<Named> named = new ArrayList<>();
         List<ShellLexer.Command> commands = parse.commands();
         for (int k = 0; k < commands.size(); k++) {
             ShellLexer.Command command = commands.get(k);
@@ -262,24 +194,15 @@ final class ShellCommand {
                 enter(open, command.parens());
             }
             // The words are expanded before the command runs, from where it runs.
-            for (int s = 0; s < command.substitutions().size(); s++) {
-                int at = command.substitutionStarts().get(s);
-                Optional<Named> named =
-                        apart(command.substitutions().get(s), depth)
-                                .map(n -> new Named(n.file(), at));
-                first = first.isPresent() ? first : named;
+            for (ShellLexer.Nested nested : command.substitutions()) {
+                named.addAll(apart(nested, depth));
             }
-            Optional<Named> named = ofCommand(commands, k, depth);
-            first = first.isPresent() ? first : named;
+            named.addAll(ofCommand(commands, k, depth));
         }
         if (apartInParens) {
-            if (depth == 0) {
-                enter(open, parse.parens());
-            } else if (!open.isEmpty()) {
-                directory = open.get(0);
-            }
+            enter(open, parse.parens());
         }
-        return first;
+        return named;
     }
 
     // Opens or closes subshells up to a depth, each closed one back where it started.
@@ -293,13 +216,26 @@ final class ShellCommand {
     }
 
     // A script run by a process of its own: a cd in it does not move the line's commands.
-    private Optional<Named> apart(String script, int depth) {
+    private List<Named> apart(ShellLexer.Nested script, int depth) {
+        if (depth >= MAX_DEPTH) {
+            tooDeep = true;
+            return List.of();
+        }
         @Nullable String here = directory;
         List<@Nullable String> pushedHere = new ArrayList<>(pushed);
         int controlHere = control;
         int groupsHere = groups;
         try {
-            return settingsFile(script, depth + 1);
+            List<@Nullable String> open = new ArrayList<>();
+            List<Named> named = new ArrayList<>();
+            int inBraces = 0;
+            for (int at = 0; at < script.text().length(); ) {
+                ShellLexer parse = new ShellLexer(script.text(), at, shell, open.size(), inBraces);
+                named.addAll(settingsFiles(parse, open, depth + 1));
+                inBraces = parse.braces();
+                at = parse.end();
+            }
+            return named.stream().map(n -> new Named(n.file(), script.at(n.at()))).toList();
         } finally {
             directory = here;
             pushed = pushedHere;
@@ -308,56 +244,19 @@ final class ShellCommand {
         }
     }
 
-    private Optional<Named> ofCommand(List<ShellLexer.Command> commands, int k, int depth) {
+    private List<Named> ofCommand(List<ShellLexer.Command> commands, int k, int depth) {
         ShellLexer.Command command = commands.get(k);
         List<String> words = command.words();
-        Map<String, Set<String>> wrappers =
-                switch (shell) {
-                    case POSIX -> WRAPPERS;
-                    case CMD -> CMD_WRAPPERS;
-                    case POWERSHELL -> Map.of();
-                };
-        int i = 0;
-        // A POSIX reserved word counts where a command's name stands, after then or do too, but
-        // never as what a wrapper such as command or env runs, which is a command of that name.
-        boolean reserved = shell == Shell.POSIX;
-        while (i < words.size()) {
-            String word = words.get(i);
-            if (reserved) {
-                count(words, i);
-            }
-            if (ASSIGNMENT.matcher(word).matches() || KEYWORDS.contains(word)) {
-                i++;
-                continue;
-            }
-            Set<String> withArgument = wrappers.get(shellWords.name(word));
-            if (withArgument == null) {
-                break;
-            }
-            reserved = false;
-            i++;
-            while (i < words.size() && words.get(i).startsWith("-")) {
-                String option = words.get(i++);
-                if (option.equals("--")) {
-                    break;
-                }
-                if (withArgument.contains(option)) {
-                    i++;
-                }
-            }
-            if (word.equals("timeout")) {
-                i++; // the duration
-            }
-        }
+        int i = CommandStart.of(command, shell, at -> count(words, at));
         if (i >= words.size()) {
-            return Optional.empty();
+            return List.of();
         }
         @Nullable String joined = shellWords.joinedTarget(words.get(i));
         if (joined != null) {
             List<String> targets = new ArrayList<>(List.of(joined));
             targets.addAll(words.subList(i + 1, words.size()));
             move("cd", shellWords.arguments(targets), sure(commands, k, i));
-            return Optional.empty();
+            return List.of();
         }
         String name = shellWords.name(words.get(i));
         @Nullable String move = (shell == Shell.POSIX ? MOVES : WINDOWS_MOVES).get(name);
@@ -366,17 +265,14 @@ final class ShellCommand {
                     move,
                     shellWords.arguments(words.subList(i + 1, words.size())),
                     sure(commands, k, i));
-            return Optional.empty();
+            return List.of();
         }
         if (shell == Shell.POSIX && SHELLS.contains(name)) {
             int at = ShellWords.script(words, i + 1);
-            return at < 0
-                    ? Optional.empty()
-                    : apart(words.get(at), depth)
-                            .map(n -> new Named(n.file(), command.starts().get(at)));
+            return at < 0 ? List.of() : apart(command.script(at), depth);
         }
         if (!MAVEN.contains(name)) {
-            return Optional.empty();
+            return List.of();
         }
         for (int w = i + 1; w < words.size(); w++) {
             String word = words.get(w);
@@ -392,7 +288,7 @@ final class ShellCommand {
                 return fromStart(word.substring(2), at);
             }
         }
-        return Optional.empty();
+        return List.of();
     }
 
     // Counts what a reserved word at a command's name opens or closes.
@@ -464,20 +360,20 @@ final class ShellCommand {
     }
 
     // A file as Maven, run in the directory, reads it; an absolute one is left as written.
-    private Optional<Named> fromStart(String written, int at) {
+    private List<Named> fromStart(String written, int at) {
         String file = shellWords.path(written);
         if (file.startsWith("/")) {
-            return Optional.of(new Named(file, at));
+            return List.of(new Named(file, at));
         }
         if (directory == null) {
-            return Optional.empty();
+            return List.of();
         }
-        return Optional.of(new Named(directory.isEmpty() ? file : directory + "/" + file, at));
+        return List.of(new Named(directory.isEmpty() ? file : directory + "/" + file, at));
     }
 
     /**
      * Lines a line opens whose lines up to an end are no commands: a heredoc's input, a PowerShell
-     * here-string or block comment.
+     * here-string.
      *
      * @param end the text that ends it
      * @param kind where in a line the end stands
@@ -490,9 +386,7 @@ final class ShellCommand {
             /** The whole line after leading tabs, as {@code <<-} reads it. */
             TABBED_LINE,
             /** At the line's start, as a here-string ends. */
-            LINE_START,
-            /** Anywhere in the line, as a block comment ends. */
-            WITHIN
+            LINE_START
         }
 
         /**
@@ -506,7 +400,6 @@ final class ShellCommand {
                 case LINE -> line.equals(end);
                 case TABBED_LINE -> line.replaceFirst("^\\t+", "").equals(end);
                 case LINE_START -> line.startsWith(end);
-                case WITHIN -> line.contains(end);
             };
         }
     }

@@ -37,6 +37,9 @@ import org.yaml.snakeyaml.nodes.SequenceNode;
 final class WorkflowSteps {
     private static final Pattern OWN_REPOSITORY =
             Pattern.compile("\\$\\{\\{\\s*github\\.repository\\s*\\}\\}");
+    private static final Pattern SETTINGS_OPTION = Pattern.compile("\\s(-s|--settings)");
+    // How the labels GitHub gives its runners by their system start.
+    private static final List<String> POSIX_SYSTEMS = List.of("ubuntu", "linux", "macos");
     private static final String WORKFLOW_NOTE =
             "the workflow's build reads the settings file checked in here, and its hosts are"
                     + " opened; a build without -s reaches the same repositories through the"
@@ -83,7 +86,7 @@ final class WorkflowSteps {
             if (!(get(job, "steps") instanceof SequenceNode steps)) {
                 continue;
             }
-            @Nullable String runnerShell = runnerShell(get(job, "runs-on"));
+            List<ShellCommand.Shell> runnerShells = runnerShells(get(job, "runs-on"));
             // Where the checkout lies under where the steps start; null where not known.
             @Nullable String checkoutAt = "";
             boolean checkedOut = false;
@@ -102,89 +105,125 @@ final class WorkflowSteps {
                     @Nullable Node written =
                             own != null ? own : jobDefault != null ? jobDefault : workflowDefault;
                     @Nullable Node shell = first(get(step, "shell"), jobShell, workflowShell);
-                    Optional<ShellCommand.Shell> kind =
-                            ShellCommand.Shell.named(
-                                    shell == null
-                                            ? runnerShell
-                                            : Objects.requireNonNullElse(scalar(shell), ""));
-                    if (kind.isPresent()) {
-                        ShellCommand reader =
-                                new ShellCommand(
-                                        ShellCommand.directory(scalar(written), ""), kind.get());
-                        step(file, source, run, reader, checkoutAt);
-                    }
+                    List<ShellCommand.Shell> kinds =
+                            shell == null
+                                    ? runnerShells
+                                    : ShellCommand.Shell.named(
+                                                    Objects.requireNonNullElse(scalar(shell), ""))
+                                            .stream()
+                                            .toList();
+                    @Nullable String directory = ShellCommand.directory(scalar(written), "");
+                    @Nullable String checkoutHere = checkoutAt;
+                    List<Script> readings =
+                            kinds.stream()
+                                    .map(
+                                            kind ->
+                                                    script(
+                                                            run.getValue(),
+                                                            new ShellCommand(directory, kind),
+                                                            checkoutHere))
+                                    .toList();
+                    step(file, source.lines(run), readings);
                 }
             }
         }
     }
 
-    // The lines of a step's script, each file placed at the line of the word that names it.
-    private void step(
-            String file,
-            YamlText source,
-            ScalarNode run,
-            ShellCommand shell,
-            @Nullable String checkoutAt) {
-        int[] at = source.lines(run);
-        String[] lines = run.getValue().split("\n", -1);
-        int[] starts = new int[lines.length];
-        for (int k = 1; k < lines.length; k++) {
-            starts[k] = starts[k - 1] + lines[k - 1].length() + 1;
-        }
-        StringBuilder current = new StringBuilder();
-        // Where each line joined into the current one starts, in it and in the value.
-        List<int[]> joined = new ArrayList<>();
-        for (int i = 0; i < lines.length; i++) {
-            String text = shell.withoutComment(lines[i]);
-            joined.add(new int[] {current.length(), starts[i]});
-            // A line ending in the shell's escape is joined with the next, as the shell does.
-            if (shell.continues(text) && i + 1 < lines.length) {
-                current.append(text, 0, text.length() - 1).append(' ');
-                continue;
-            }
-            current.append(text);
-            Place place = new Place(file, at[joined.get(0)[1]], Origin.CHECKOUT);
-            Optional<ShellCommand.Named> named = shell.settingsFile(current.toString());
-            Optional<String> path =
-                    named.flatMap(n -> inCheckout(n.file(), checkoutAt))
-                            .flatMap(p -> OwnSettings.inside(checkout, p));
-            if (named.isPresent()) {
-                place = new Place(file, at[offset(joined, named.get().at())], Origin.CHECKOUT);
-            }
-            current.setLength(0);
-            joined.clear();
-            // A heredoc's lines are its input, no commands.
-            for (ShellCommand.Heredoc heredoc : shell.heredocs()) {
-                while (++i < lines.length && !heredoc.endsAt(lines[i])) {
-                    // the heredoc's input
-                }
+    // What one shell reads in a step's script: the files of the checkout it passes to Maven and the
+    // commands nested too deep, each with its place in the script, and where the reading ended
+    // before a command that may pass one; -1 where it did not.
+    private record Script(
+            List<String> files, List<Integer> places, List<Integer> deep, int unread) {}
+
+    private Script script(String script, ShellCommand shell, @Nullable String checkoutAt) {
+        Script read = new Script(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), -1);
+        int start = 0;
+        while (start < script.length()) {
+            ShellCommand.Line line = shell.line(script, start);
+            if (line.unclosed()) {
+                return mayNameSettings(script, start)
+                        ? new Script(read.files(), read.places(), read.deep(), start)
+                        : read;
             }
             if (shell.tooDeep()) {
-                notes.add(
-                        Unplaced.failure(
-                                "a command here is nested too deep to read"
-                                        + OwnSettings.NOT_FOLLOWED,
-                                place));
+                read.deep().add(line.named().isEmpty() ? start : line.named().get(0).at());
             }
-            if (path.isEmpty()) {
-                continue;
+            for (ShellCommand.Named named : line.named()) {
+                inCheckout(named.file(), checkoutAt)
+                        .flatMap(path -> OwnSettings.inside(checkout, path))
+                        .ifPresent(
+                                path -> {
+                                    read.files().add(path);
+                                    read.places().add(named.at());
+                                });
             }
-            if (taken == null) {
-                taken = Answers.rule(OwnSettings.KEY, path.get(), place, WORKFLOW_NOTE);
-            } else if (!taken.value().equals(path.get()) && beside.add(path.get())) {
-                notes.add(
-                        Unplaced.remark(
-                                "the build here passes "
-                                        + path.get()
-                                        + " to Maven, beside "
-                                        + taken.value()
-                                        + " at "
-                                        + taken.file()
-                                        + ":"
-                                        + taken.line()
-                                        + ", which is the one taken",
-                                place));
-            }
+            start = line.end();
+        }
+        return read;
+    }
+
+    // Takes in what a step's script says, each file at the line of the word that names it.
+    private void step(String file, int[] at, List<Script> readings) {
+        if (readings.isEmpty()) {
+            return;
+        }
+        Script script = readings.get(0);
+        boolean differs =
+                readings.stream()
+                        .anyMatch(r -> !r.files().equals(script.files()) || r.unread() >= 0);
+        if (readings.size() > 1 && differs) {
+            notes.add(
+                    Unplaced.remark(
+                            "bash and PowerShell read this step's script differently, and no label"
+                                    + " of its runner names a system, so the step is not read"
+                                    + OwnSettings.NOT_FOLLOWED,
+                            new Place(file, at[0], Origin.CHECKOUT)));
+            return;
+        }
+        for (int deep : script.deep()) {
+            notes.add(
+                    Unplaced.failure(
+                            "a command here is nested too deep to read" + OwnSettings.NOT_FOLLOWED,
+                            new Place(file, at[deep], Origin.CHECKOUT)));
+        }
+        for (int k = 0; k < script.files().size(); k++) {
+            take(
+                    script.files().get(k),
+                    new Place(file, at[script.places().get(k)], Origin.CHECKOUT));
+        }
+        if (script.unread() >= 0) {
+            notes.add(
+                    Unplaced.remark(
+                            "a quote opened here is never closed, so the step is not read from"
+                                    + " here on"
+                                    + OwnSettings.NOT_FOLLOWED,
+                            new Place(file, at[script.unread()], Origin.CHECKOUT)));
+        }
+    }
+
+    // Whether what is left of a script may run Maven with a settings file, so a person wants to
+    // hear that it is not read.
+    private static boolean mayNameSettings(String script, int from) {
+        int maven = script.indexOf("mvn", from);
+        return maven >= 0 && SETTINGS_OPTION.matcher(script).find(maven);
+    }
+
+    private void take(String path, Place place) {
+        if (taken == null) {
+            taken = Answers.rule(OwnSettings.KEY, path, place, WORKFLOW_NOTE);
+        } else if (!taken.value().equals(path) && beside.add(path)) {
+            notes.add(
+                    Unplaced.remark(
+                            "the build here passes "
+                                    + path
+                                    + " to Maven, beside "
+                                    + taken.value()
+                                    + " at "
+                                    + taken.file()
+                                    + ":"
+                                    + taken.line()
+                                    + ", which is the one taken",
+                            place));
         }
     }
 
@@ -222,27 +261,38 @@ final class WorkflowSteps {
         return null;
     }
 
-    // The shell GitHub runs a step with no shell set in: pwsh on a Windows runner, bash on any
-    // other (null); empty, a shell no script is read with, where the labels are not written out.
-    private static @Nullable String runnerShell(@Nullable Node runsOn) {
+    // The shells GitHub may run a step with no shell set in: pwsh on a Windows runner, bash on any
+    // other, either where no label names the system; none where the labels are not written out.
+    private static List<ShellCommand.Shell> runnerShells(@Nullable Node runsOn) {
         List<Node> labels =
                 runsOn instanceof SequenceNode list
                         ? list.getValue()
                         : runsOn instanceof MappingNode
                                 ? sequence(get(runsOn, "labels"))
                                 : runsOn == null ? List.of() : List.of(runsOn);
-        if (runsOn != null && labels.isEmpty()) {
-            return "";
+        if (runsOn == null) {
+            return List.of(ShellCommand.Shell.POSIX);
+        }
+        if (labels.isEmpty()) {
+            return List.of();
         }
         boolean windows = false;
+        boolean posix = false;
         for (Node label : labels) {
             @Nullable String name = scalar(label);
             if (name == null || name.contains("${{")) {
-                return "";
+                return List.of();
             }
-            windows |= name.toLowerCase(Locale.ROOT).startsWith("windows");
+            String system = name.toLowerCase(Locale.ROOT);
+            windows |= system.startsWith("windows");
+            posix |= POSIX_SYSTEMS.stream().anyMatch(system::startsWith);
         }
-        return windows ? "pwsh" : null;
+        if (windows) {
+            return List.of(ShellCommand.Shell.POWERSHELL);
+        }
+        return posix
+                ? List.of(ShellCommand.Shell.POSIX)
+                : List.of(ShellCommand.Shell.POSIX, ShellCommand.Shell.POWERSHELL);
     }
 
     private static List<Node> sequence(@Nullable Node node) {
@@ -276,16 +326,5 @@ final class WorkflowSteps {
         return normal.startsWith(checkoutAt + "/")
                 ? Optional.of(normal.substring(checkoutAt.length() + 1))
                 : Optional.empty();
-    }
-
-    // Where in the value a place in a logical line stands, by the lines joined into it.
-    private static int offset(List<int[]> joined, int at) {
-        int[] line = joined.get(0);
-        for (int[] each : joined) {
-            if (each[0] <= at) {
-                line = each;
-            }
-        }
-        return line[1] + Math.max(0, at - line[0]);
     }
 }

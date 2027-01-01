@@ -1,0 +1,2 @@
+title: The Maven adapter reads quoted words and quoted texts of several lines in a workflow's script as the shell does, and no longer reads a step as bash when its runner's labels name no system and PowerShell would read it differently; it says that the step is not read.
+type: fixed
