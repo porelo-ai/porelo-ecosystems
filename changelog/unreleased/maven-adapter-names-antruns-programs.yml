@@ -1,0 +1,2 @@
+title: The Maven adapter names the package of a program that `maven-antrun-plugin` runs directly, such as `protoc` or `make`, or says that none is known, and no longer reports the JDK's own programs, such as `javac`.
+type: fixed

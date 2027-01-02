@@ -140,8 +140,8 @@ Answer:
 package.git = git (pom.xml)
 ```
 
-It knows the plugins that need `git`, `gnupg`, `rpm` or GraalVM, the common programs `exec-maven-plugin` starts, and
-the `shfmt` that Spotless checks shell scripts with.
+It knows the plugins that need `git`, `gnupg`, `rpm` or GraalVM, the common programs `exec-maven-plugin` and
+`maven-antrun-plugin` start, and the `shfmt` that Spotless checks shell scripts with.
 
 ### The memory of the tests
 
@@ -304,7 +304,7 @@ It says so, with the file and, where there is one, the line. You then add what i
 | a profile that depends on the machine, such as its JDK, its system or its environment | a task is another machine |
 | a value set outside every file it reads, such as an environment variable | it is not there to read |
 | a parent not in your local repository | build the project once on your machine, then ask again |
-| a program of `exec-maven-plugin` it does not know | no package is guessed |
+| a program of `exec-maven-plugin` or `maven-antrun-plugin` it does not know | no package is guessed |
 | a program in such a script it does not know | the program is named with its script and line, and no package is guessed |
 | such a script in another language, or a program a variable names | it says that this is not read |
 | a workflow step whose runner's labels name no system, if bash and PowerShell read it differently | it says that the step is not read |

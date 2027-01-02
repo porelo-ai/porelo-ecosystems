@@ -38,8 +38,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * What the build's plugins run from the system: GraalVM for a native build, the packages plugins
- * run, exec-maven-plugin's executable, the programs of the checkout's scripts that it or
- * maven-antrun-plugin runs; and what profiles left off would run.
+ * run, the programs exec-maven-plugin and maven-antrun-plugin run, and those of the checkout's
+ * scripts they run; and what profiles left off would run.
  */
 final class SystemPackages {
     // What a plugin runs from the system, as far as is known without running it; jdeb and
@@ -59,8 +59,8 @@ final class SystemPackages {
                     "org.codehaus.mojo:rpm-maven-plugin",
                     List.of("rpm"));
 
-    // The package of Porelo's default image, Ubuntu 24.04, that installs a program run by
-    // exec-maven-plugin, as Ubuntu's package contents for noble list its holder (python3 brings
+    // The package of Porelo's default image, Ubuntu 24.04, that installs a program a plugin
+    // runs, as Ubuntu's package contents for noble list its holder (python3 brings
     // python3-minimal, which holds it); a program not here is named, never guessed.
     private static final Map<String, String> HOLDS =
             Map.ofEntries(
@@ -79,6 +79,8 @@ final class SystemPackages {
     // Where the image's own programs lie; a program of the same name elsewhere is another.
     private static final Set<String> IMAGE_DIRECTORIES =
             Set.of("", "/bin/", "/sbin/", "/usr/bin/", "/usr/sbin/");
+
+    private static final Set<String> ANT_TRUE = Set.of("true", "yes", "on");
 
     // Essential programs beside the shells and interpreters known that run a script or a program.
     private static final Set<String> RUN_WHAT_THEY_ARE_GIVEN =
@@ -135,19 +137,25 @@ final class SystemPackages {
         }
         for (Xpp3Dom configuration : configurations(model, ANTRUN)) {
             for (Xpp3Dom exec : execsOfAnt(configuration)) {
-                String written = Objects.requireNonNullElse(exec.getAttribute("executable"), "");
+                String written =
+                        Objects.requireNonNullElse(exec.getAttribute("executable"), "").strip();
+                if (written.isEmpty() || written.startsWith("${java.home}")) {
+                    continue; // nothing to run, or the JDK's own
+                }
                 List<String> arguments = argumentsOfAnt(exec);
                 Place place = places.of(location(exec));
-                if (written.contains("${")) {
+                if (written.contains("${") || written.contains("@{")) {
                     // Ant may set a property itself, and its tasks are not run.
                     notFilledIn("maven-antrun-plugin", written, place);
                     continue;
                 }
                 @Nullable Path directory = directory(model, exec.getAttribute("dir"));
                 Run run = new Run("maven-antrun-plugin", directory, output(model), place);
-                if (!takeScript(run, written.strip(), arguments)
-                        && takeOtherScript(run, written.strip(), arguments)) {
-                    takeExecutable("maven-antrun-plugin", written.strip(), place);
+                if (!takeScript(run, written, arguments)) {
+                    if (!isMadeByBuild(run, exec, written)) {
+                        takeExecutable("maven-antrun-plugin", written, place);
+                    }
+                    takeOtherScript(run, written, arguments);
                 }
             }
         }
@@ -381,6 +389,18 @@ final class SystemPackages {
                 .commands().stream().flatMap(command -> command.words().stream()).toList();
     }
 
+    // Ant looks for such a program in the task's directory before the system's, so one not known
+    // here is taken for the build's own.
+    private static boolean isMadeByBuild(Run run, Xpp3Dom exec, String written) {
+        @Nullable Path directory = run.directory();
+        String resolve = Objects.requireNonNullElse(exec.getAttribute("resolveexecutable"), "");
+        return ANT_TRUE.contains(resolve.toLowerCase(Locale.ROOT))
+                && !written.contains("/")
+                && !HOLDS.containsKey(written)
+                && directory != null
+                && directory.startsWith(run.output());
+    }
+
     // The exec tasks of an Ant target, however deep, but for those of another system.
     private static List<Xpp3Dom> execsOfAnt(Xpp3Dom configuration) {
         List<Xpp3Dom> execs = new ArrayList<>();
@@ -388,7 +408,9 @@ final class SystemPackages {
         while (!open.isEmpty()) {
             Xpp3Dom element = open.pop();
             String family = element.getAttribute("osfamily");
+            String systems = element.getAttribute("os");
             if (element.getName().equals("exec")
+                    && (systems == null || systems.contains("Linux"))
                     && (family == null || family.toLowerCase(Locale.ROOT).equals("unix"))) {
                 execs.add(element);
             }
@@ -470,7 +492,7 @@ final class SystemPackages {
             return;
         }
         // A JDK's or Maven's is named already.
-        if (written.equals("java")
+        if (isInImage(written, ShellPrograms.JDK_AND_MAVEN)
                 || isMaven(written)
                 || isInImage(written, ShellPrograms.ESSENTIAL)) {
             return;

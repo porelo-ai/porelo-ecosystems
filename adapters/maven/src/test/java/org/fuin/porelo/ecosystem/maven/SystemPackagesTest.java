@@ -371,6 +371,105 @@ class SystemPackagesTest extends DetectionCase {
         assertThat(notesOnScripts()).as("and that it is not read").hasSize(1);
     }
 
+    /** Harm prevented: the build fails on a program only Ant runs, and nothing had named it. */
+    @Test
+    void aProgramAntrunRunsIsNamedAsExecsIs() throws IOException {
+        f.pom(
+                "pom.xml",
+                project(
+                        "child",
+                        antrun("<exec executable='protoc'/>\n<exec executable='flatc'/>")));
+
+        assertThat(only("package.protobuf-compiler").line()).as("the exec's line").isPositive();
+        assertThat(detect().unplaced())
+                .as("the one no package is known for")
+                .filteredOn(u -> u.note().startsWith("maven-antrun-plugin runs "))
+                .singleElement()
+                .satisfies(
+                        u -> {
+                            assertThat(u.note())
+                                    .as("the plugin and its program")
+                                    .startsWith("maven-antrun-plugin runs flatc, which no package");
+                            assertThat(u.failure()).as("as exec-maven-plugin's").isTrue();
+                            assertThat(u.line()).as("the exec's line").isPositive();
+                        });
+    }
+
+    /** Harm prevented: the draft asks for a program the task never runs or already has. */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "<exec dir='x'/>",
+                "<exec executable='cmd' os='Windows 10,Windows 11'/>",
+                "<exec executable='cp'/>",
+                "<exec executable='jar'/>",
+                "<exec executable='/usr/bin/jar'/>",
+                "<exec executable='${java.home}/bin/jar'/>",
+                "<exec executable='configure' dir='${project.build.directory}/x'"
+                        + " resolveexecutable='true'/>"
+            })
+    void whatAntrunNeedsNoPackageForIsNotNamed(String target) throws IOException {
+        f.pom("pom.xml", project("child", antrun(target)));
+
+        assertThat(notesOn("maven-antrun-plugin")).as("said of %s", target).isEmpty();
+    }
+
+    /** Harm prevented: a program run on Linux or beside the build's own output goes unsaid. */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "<exec executable='make' os='Linux,Mac OS X'/>",
+                "<exec executable='make' dir='${project.build.directory}/x'"
+                        + " resolveexecutable='true'/>"
+            })
+    void aProgramAntrunRunsOnLinuxIsNamed(String target) throws IOException {
+        f.pom("pom.xml", project("child", antrun(target)));
+
+        assertThat(only("package.make").line()).as("said of %s", target).isPositive();
+    }
+
+    /** Harm prevented: a script run beside the build's output is passed over without a word. */
+    @Test
+    void aScriptAntrunRunsFromTheOutputIsNamedAsNotRead() throws IOException {
+        f.pom(
+                        "pom.xml",
+                        project(
+                                "child",
+                                antrun(
+                                        "<exec executable='perl' resolveexecutable='true'"
+                                                + " dir='${project.build.directory}'>"
+                                                + "<arg value='${project.basedir}/gen.pl'/></exec>")))
+                .pom("gen.pl", "print 1;\n");
+
+        assertThat(notesOnScripts()).as("the checkout's script").hasSize(1);
+    }
+
+    /** Harm prevented: a macro's parameter is reported as a program of that name. */
+    @Test
+    void aProgramAMacroNamesIsNamedAsNotFilledIn() throws IOException {
+        f.pom("pom.xml", project("child", antrun("<exec executable='@{tool}'/>")));
+
+        assertThat(detect().unplaced())
+                .as("a remark, never a failure")
+                .filteredOn(u -> u.note().startsWith("maven-antrun-plugin runs @{tool}, which"))
+                .singleElement()
+                .satisfies(
+                        u -> {
+                            assertThat(u.note())
+                                    .as("why it is not known")
+                                    .contains("nothing read fills in");
+                            assertThat(u.failure()).as("only a remark").isFalse();
+                        });
+    }
+
+    /** Harm prevented: the draft asks for a package of the JDK it already names. */
+    @Test
+    void aProgramOfTheJdkExecRunsIsNotNamed() throws IOException {
+        f.pom("pom.xml", project("child", exec("javac", "A.java")));
+
+        assertThat(notesOn("exec-maven-plugin")).as("the JDK brings it").isEmpty();
+    }
+
     /** Harm prevented: a program the build makes itself is named as one it will lack. */
     @Test
     void whatTheBuildMakesItselfIsNotNamedAsMissing() throws IOException {
