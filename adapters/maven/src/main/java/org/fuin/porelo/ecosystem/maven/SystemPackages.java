@@ -76,6 +76,14 @@ final class SystemPackages {
                     Map.entry("unzip", "unzip"),
                     Map.entry("zip", "zip"));
 
+    // Where the image's own programs lie; a program of the same name elsewhere is another.
+    private static final Set<String> IMAGE_DIRECTORIES =
+            Set.of("", "/bin/", "/sbin/", "/usr/bin/", "/usr/sbin/");
+
+    // Essential programs beside the shells and interpreters known that run a script or a program.
+    private static final Set<String> RUN_WHAT_THEY_ARE_GIVEN =
+            Set.of("awk", "nawk", "rbash", "env");
+
     private static final Pattern PROPERTY = Pattern.compile("\\$\\{([^${}]+)}");
 
     private final ScriptPrograms scripts;
@@ -462,7 +470,9 @@ final class SystemPackages {
             return;
         }
         // A JDK's or Maven's is named already.
-        if (written.equals("java") || isMaven(written)) {
+        if (written.equals("java")
+                || isMaven(written)
+                || isInImage(written, ShellPrograms.ESSENTIAL)) {
             return;
         }
         String program = programName(written);
@@ -489,6 +499,20 @@ final class SystemPackages {
         return written.substring(written.lastIndexOf('/') + 1);
     }
 
+    private static boolean isInImage(String written, Set<String> programs) {
+        String program = programName(written);
+        String directory = written.substring(0, written.length() - program.length());
+        return IMAGE_DIRECTORIES.contains(directory) && programs.contains(program);
+    }
+
+    // A program the image has may itself run what it is given, which may need more.
+    private static boolean mayRunAnother(String written) {
+        String program = programName(written);
+        return ShellCommand.SHELLS.contains(program)
+                || ScriptPrograms.INTERPRETERS.contains(program)
+                || RUN_WHAT_THEY_ARE_GIVEN.contains(program);
+    }
+
     private void nameExecutablesLeftOff(
             Model model, Profile profile, Plugin plugin, Set<String> running, Places places) {
         for (Xpp3Dom configuration : settings(plugin).toList()) {
@@ -500,7 +524,8 @@ final class SystemPackages {
             if (running.contains(written)
                     || written.startsWith("${java.home}")
                     || written.equals("java")
-                    || written.equals("mvn")) {
+                    || written.equals("mvn")
+                    || (isInImage(written, ShellPrograms.ESSENTIAL) && !mayRunAnother(written))) {
                 continue;
             }
             leftOut.add(

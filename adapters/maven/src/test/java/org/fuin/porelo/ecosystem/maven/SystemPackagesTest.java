@@ -164,6 +164,63 @@ class SystemPackagesTest extends DetectionCase {
                         tuple("exec-maven-plugin runs dart", "pom.xml", true));
     }
 
+    /** Harm prevented: the draft asks the person for a program the image has. */
+    @Test
+    void aProgramEveryImageHasIsNotNamed() throws IOException {
+        f.pom(
+                "pom.xml",
+                project(
+                        "child",
+                        plugin(
+                                "org.codehaus.mojo",
+                                "exec-maven-plugin",
+                                """
+                                <executions>
+                                  <execution><id>a</id><configuration><executable>cp</executable></configuration></execution>
+                                  <execution><id>b</id><configuration><executable>/bin/mkdir</executable></configuration></execution>
+                                  <execution><id>c</id><configuration><executable>flutter</executable></configuration></execution>
+                                  <execution><id>d</id><configuration><executable>/opt/x/mv</executable></configuration></execution>
+                                </executions>
+                                """)));
+
+        assertThat(notesOn("exec-maven-plugin"))
+                .as("only what the image may lack, a path of its own among it")
+                .containsExactly("exec-maven-plugin runs flutter", "exec-maven-plugin runs mv");
+    }
+
+    /** Harm prevented: a profile left off sends the person after a program the image has. */
+    @Test
+    void aProfileLeftOffNamesOnlyWhatMayNeedMore() throws IOException {
+        f.pom(
+                "pom.xml",
+                project(
+                        "child",
+                        "<profiles>"
+                                + profileOff("copies", exec("cp", "a", "b"))
+                                + profileOff("script", exec("bash", "gen.sh"))
+                                + profileOff("perl", exec("perl", "gen.pl"))
+                                + profileOff("awk", exec("awk", "-f", "gen.awk"))
+                                + profileOff("app", exec("flutter"))
+                                + "</profiles>"));
+
+        assertThat(detect().unplaced())
+                .as("a shell's or an interpreter's script may need more than the image has")
+                .filteredOn(u -> u.note().contains("; exec-maven-plugin in it runs "))
+                .extracting(u -> u.note().replaceAll(".* in it runs ([^,]*),.*", "$1"))
+                .containsExactly("bash", "perl", "awk", "flutter");
+    }
+
+    private static String profileOff(String id, String build) {
+        return "<profile><id>" + id + "</id>" + build + "</profile>";
+    }
+
+    private List<String> notesOn(String plugin) {
+        return detect().unplaced().stream()
+                .filter(u -> u.note().startsWith(plugin + " runs "))
+                .map(u -> u.note().split(",")[0])
+                .toList();
+    }
+
     private static String exec(String executable, String... arguments) {
         StringBuilder all = new StringBuilder();
         for (String argument : arguments) {

@@ -1,0 +1,2 @@
+title: The Maven adapter no longer reports a program every Ubuntu image has, such as `cp`, as one no package is known for when `exec-maven-plugin` runs it.
+type: fixed
